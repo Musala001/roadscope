@@ -13,10 +13,11 @@ from fastapi.testclient import TestClient
 
 from roadscope import db, storage, worker
 from roadscope.api import app
+from roadscope.config import settings
 from roadscope.ml.detector import onnx_path
 
 TILE = Path(__file__).resolve().parents[1] / "fixtures" / "external" / "tile1.jpg"
-pytestmark = pytest.mark.skipif(not TILE.exists() or not onnx_path("preview-rfdetr-small-rdd2022").exists(),
+pytestmark = pytest.mark.skipif(not TILE.exists() or not onnx_path(settings.detector).exists(),
                                 reason="fixture or model files missing")
 
 

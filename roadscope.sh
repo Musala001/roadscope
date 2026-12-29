@@ -36,7 +36,7 @@ case "${1:-start}" in
     launch api "$ROOT/.venv/bin/uvicorn" roadscope.api:app --host 127.0.0.1 --port 8000
     launch worker "$PY" -m roadscope.worker
     launch web bash -c "cd '$ROOT/web' && NEXT_TELEMETRY_DISABLED=1 exec npx next start -H 127.0.0.1 -p 3000"
-    for _ in $(seq 1 40); do curl -fs -o /dev/null http://127.0.0.1:3000/ && break; sleep 1; done
+    for _ in $(seq 1 40); do curl -fs -o /dev/null http://127.0.0.1:8000/api/health && curl -fs -o /dev/null http://127.0.0.1:3000/ && break; sleep 1; done
     echo "RoadScope is running: http://127.0.0.1:3000  (stop with ./roadscope.sh stop)" ;;
   stop)
     for n in web worker api; do stop_one "$n"; done ;;

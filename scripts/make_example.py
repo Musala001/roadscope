@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from roadscope import db, storage
 from roadscope.config import EXAMPLE_WORKSPACE, settings
+from roadscope.ml.detector import model_info
 from roadscope.pipeline.video import probe
 
 video, name, credit = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
@@ -23,9 +24,9 @@ meta = probe(video)
 sid = db.new_id()
 t = db.now()
 conn.execute("INSERT INTO surveys (id, workspace_id, code, name, area, status, created_at, updated_at, original_policy, model_id,"
-             " is_example, credit, video_meta, duration_s) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+             " is_example, credit, video_meta, duration_s, sensitivity) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
              (sid, EXAMPLE_WORKSPACE, "EX-001", name, area, "queued", t, t, "keep", settings.detector, 1, credit,
-              db.j({**meta, "filename": video.name}), meta["duration_s"]))
+              db.j({**meta, "filename": video.name}), meta["duration_s"], model_info()["default_sensitivity"]))
 storage.encrypt_file(video, storage.survey_dir(EXAMPLE_WORKSPACE, sid) / "original.enc")
 conn.execute("INSERT INTO jobs (id, workspace_id, survey_id, kind, state, created_at, info, stage) VALUES (?,?,?,?,?,?,?,?)",
              (db.new_id(), EXAMPLE_WORKSPACE, sid, "video", "queued", db.now(), "{}", "Waiting for the processing engine"))

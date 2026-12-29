@@ -247,14 +247,15 @@ def create_survey(body: SurveyIn, ws: str = Depends(ws_of)):
     n = conn.execute("SELECT COUNT(*) n FROM surveys WHERE workspace_id=?", (ws,)).fetchone()["n"]
     if n >= settings.max_surveys_per_workspace:
         raise HTTPException(409, f"This workspace already has {n} surveys, the limit set for this installation. Delete one to add another.")
-    seq = conn.execute("SELECT COUNT(*) n FROM surveys WHERE workspace_id=?", (ws,)).fetchone()["n"] + 1
+    # highest code so far + 1, so deleting a survey never makes two surveys share a code
+    seq = conn.execute("SELECT COALESCE(MAX(CAST(SUBSTR(code, 4) AS INTEGER)), 0) n FROM surveys WHERE workspace_id=?", (ws,)).fetchone()["n"] + 1
     sid = db.new_id()
     t = db.now()
     conn.execute("INSERT INTO surveys (id, workspace_id, code, name, road, area, direction, lane, survey_date, start_station_km,"
-                 " status, created_at, updated_at, original_policy, model_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                 " status, created_at, updated_at, original_policy, model_id, sensitivity) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                  (sid, ws, f"RS-{seq:03d}", body.name.strip(), body.road.strip(), body.area.strip(), body.direction.strip(),
                   body.lane.strip(), body.survey_date.strip(), body.start_station_km, "draft", t, t, body.original_policy,
-                  settings.detector))
+                  settings.detector, model_info().get("default_sensitivity", 0.35)))
     return survey_out(get_survey(ws, sid), True)
 
 

@@ -27,7 +27,7 @@ export default function Terms() {
         <p>RoadScope is provided as it is, without a guarantee that it will always be available. On shared installations, workspaces are deleted after 7 days, and access is lost if cookies are cleared. Keep your own copies of any reports you need.</p>
 
         <h2>Third-party components</h2>
-        <p>RoadScope uses open-source models and software under their own licences, including RF-DETR (Apache-2.0), SAM 2.1 (Apache-2.0), and a detection model trained on the RDD2022 dataset (CC BY-SA 4.0). Maps are provided by Google under Google’s terms.</p>
+        <p>RoadScope uses open-source models and software under their own licences, including RF-DETR (Apache-2.0), SAM 2.1 (Apache-2.0), and Pothole RF-DETR Nano by Infra Intelligence (Apache-2.0), trained on images from the RDD2022 dataset (CC BY-SA 4.0) and the Hazels Space road damage dataset (CC BY 4.0). Maps are provided by Google under Google’s terms.</p>
       </div>
     </section>
   );

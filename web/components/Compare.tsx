@@ -26,7 +26,7 @@ function NetCard({ side, which, options, value, onChange, rate, currency }: {
   return (
     <div className="card net-card">
       <span className={`net-label ${which}`}><i />Network {which.toUpperCase()}</span>
-      <div style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <div style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 6, maxWidth: "100%" }}>
         <select className="cmp-select" value={value || ""} onChange={(e) => onChange(e.target.value)} aria-label={`Survey for network ${which.toUpperCase()}`}>
           <option value="" disabled>Choose a survey</option>
           {options.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
@@ -108,7 +108,7 @@ export function Compare() {
   const cb = b?.metrics.volume_l != null && rate ? b.metrics.volume_l * rate : null;
   const max = Math.max(ca || 0, cb || 0);
   const fmt = (v: number | null | undefined, unit: string, d = 0) => (v == null ? "—" : `${v.toFixed(d)}${unit}`);
-  const diff = (x: number | null | undefined, y: number | null | undefined, unit: string, d = 0) => (x == null || y == null ? "—" : `${x - y >= 0 ? "+" : "−"}${Math.abs(x - y).toFixed(d)}${unit}`);
+  const diff = (x: number | null | undefined, y: number | null | undefined, unit: string, d = 0) => (x == null || y == null ? "—" : `${x === y ? "" : x > y ? "+" : "−"}${Math.abs(x - y).toFixed(d)}${unit}`);
   const rows: [string, string, string, string][] = [
     ["Surveyed length", fmt(a?.metrics.length_km, " km", 1), fmt(b?.metrics.length_km, " km", 1), diff(a?.metrics.length_km, b?.metrics.length_km, " km", 1)],
     ["Detected potholes", fmt(a?.metrics.potholes, ""), fmt(b?.metrics.potholes, ""), diff(a?.metrics.potholes, b?.metrics.potholes, "")],
@@ -149,7 +149,7 @@ export function Compare() {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginTop: 22 }}>
+      <div className="cmp-sec" style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginTop: 22 }}>
         <div><h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Pothole detections on the map</h3><div className="muted" style={{ marginTop: 5 }}>See where potholes were detected along each surveyed network.</div></div>
         <div style={{ display: "flex", alignItems: "center", gap: 18, fontSize: 11, color: "var(--text-2)" }}>
           <span><span className="dot" style={{ background: "var(--text)", marginRight: 7 }} />Pothole detection</span>
@@ -174,7 +174,7 @@ export function Compare() {
               </div>
             ))}
           </> : (
-            <div style={{ position: "absolute", inset: "70px 19px 19px", border: "1px dashed var(--border)", borderRadius: 8, display: "grid", placeItems: "center", textAlign: "center" }}>
+            <div className="cost-wait" style={{ position: "absolute", inset: "70px 19px 19px", border: "1px dashed var(--border)", borderRadius: 8, display: "grid", placeItems: "center", textAlign: "center" }}>
               <div><div className="label" style={{ color: "var(--accent)" }}>Awaiting LiDAR</div><div className="muted" style={{ marginTop: 6, maxWidth: 520 }}>Bars appear when every counted pothole on both networks has a measured volume{rate ? "" : " and a unit rate is entered"}. Measured so far: A {a?.metrics.measured ?? 0} of {a?.metrics.total ?? 0}, B {b?.metrics.measured ?? 0} of {b?.metrics.total ?? 0}.</div></div>
             </div>
           )}
@@ -194,11 +194,11 @@ export function Compare() {
       </div>
 
       <div className="card breakdown">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <div className="cmp-sec" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Network breakdown</h3><span className="muted">Volume per km accounts for differences in surveyed length.</span>
         </div>
         <div className="btable">
-          <div className="trow thead"><span className="label">Metric</span><span className="label">A · {a?.survey.name}</span><span className="label">B · {b?.survey.name}</span><span className="label">Difference (A − B)</span></div>
+          <div className="trow thead"><span className="label">Metric</span><span className="label">A<span className="wide"> · {a?.survey.name}</span></span><span className="label">B<span className="wide"> · {b?.survey.name}</span></span><span className="label"><span className="wide">Difference (</span>A − B<span className="wide">)</span></span></div>
           {rows.map((r) => <div key={r[0]} className="trow r"><span>{r[0]}</span><span>{r[1]}</span><span>{r[2]}</span><span className={r[3] === "—" ? "faint" : "diff"}>{r[3]}</span></div>)}
         </div>
       </div>

@@ -18,7 +18,7 @@ import numpy as np
 
 from .. import db, storage
 from ..config import settings
-from . import tracking
+from . import motion, tracking
 
 DARK_MEAN = 28.0       # mean grey level below this: too dark to analyse
 BLUR_VAR = 12.0        # Laplacian variance below this: too blurred to analyse
@@ -137,6 +137,8 @@ def run(job_row: dict) -> None:
         det_path = sdir / "detections.jsonl"
         if next_frame == 0 and det_path.exists():
             det_path.unlink()
+        keep = {k: v for k, v in (s["video_meta"] or {}).items() if k in ("filename", "size")}
+        meta = {**meta, **keep}
         conn.execute("UPDATE surveys SET status='processing', video_meta=?, duration_s=?, updated_at=? WHERE id=?",
                      (db.j(meta), meta["duration_s"], db.now(), s["id"]))
         cap = cv2.VideoCapture(str(plain))
@@ -149,7 +151,8 @@ def run(job_row: dict) -> None:
         if det_path.exists():
             samples = [json.loads(l) for l in det_path.read_text().splitlines() if l.strip()]
             for smp in samples:
-                live.step(smp["step"], smp["frame"], smp["t"], [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]])
+                live.step(smp["step"], smp["frame"], smp["t"], [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]], smp.get("m"))
+        camera = motion.CameraMotion()
         last_preview_t = -1e9
         feed = info.get("feed") or []
         job.update(stage="Detecting potholes")
@@ -169,6 +172,9 @@ def run(job_row: dict) -> None:
                     break
                 t = fi / fps
                 q = frame_quality(frame)
+                t1 = time.time()
+                m_cam = camera.step(frame)
+                timings["track"] += time.time() - t1
                 dets = []
                 if q is None:
                     t1 = time.time()
@@ -177,12 +183,12 @@ def run(job_row: dict) -> None:
                     if dets:
                         ok_, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
                         _enc_write(cache / f"{fi}.enc", jpg.tobytes())
-                smp = {"step": fi // step, "frame": fi, "t": round(t, 3), "q": q, "dets": [[round(v, 1) for v in d[:4]] + [round(d[4], 4)] for d in dets]}
+                smp = {"step": fi // step, "frame": fi, "t": round(t, 3), "q": q, "m": m_cam, "dets": [[round(v, 1) for v in d[:4]] + [round(d[4], 4)] for d in dets]}
                 out.write(json.dumps(smp) + "\n")
                 out.flush()
                 samples.append(smp)
                 before = {tr.id for tr in live.active + live.finished if tr.hits >= 2}
-                live.step(smp["step"], fi, t, [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]])
+                live.step(smp["step"], fi, t, [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]], m_cam)
                 for tr in live.active:
                     if tr.hits >= 2 and tr.id not in before and all(f["track"] != tr.id for f in feed):
                         feed.insert(0, {"track": tr.id, "t": round(tr.obs[0].t, 1), "score": round(tr.peak, 3)})
@@ -233,7 +239,7 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
     w, h = meta["width"], meta["height"]
     # old reviews carried over when a pothole is re-found (sensitivity change)
     old = db.rows(conn.execute("SELECT * FROM potholes WHERE survey_id=?", (s["id"],)).fetchall())
-    best = {tr.id: tracking.best_observation(tr, w, h) for tr in tracks}
+    best = tracking.best_observations(tracks, w, h)
     by_frame: dict[int, list[tuple[int, tuple]]] = {}
     for tr in tracks:
         for o in tr.obs:
@@ -244,26 +250,30 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
     codes = {tr.id: f"PH-{i:03d}" for i, tr in enumerate(order, 1)}
     new_rows = []
     total = max(1, len(order))
+    done: dict[int, tuple[list, bytes]] = {}
     for i, tr in enumerate(order):
         if job:
             job.check_cancel()
         o = best[tr.id]
-        enc = cache / f"{o.frame}.enc"
-        if not enc.exists():
-            raise ValueError("Candidate frames are no longer stored; reprocessing needs the original video.")
-        frame = cv2.imdecode(np.frombuffer(_enc_read(enc), np.uint8), cv2.IMREAD_COLOR)
         visible = by_frame.get(o.frame, [])
-        t1 = time.time()
-        polys = m.segmenter.outlines(frame, [b for _, b in visible])
-        timings["outline"] += time.time() - t1
-        t2 = time.time()
-        blurred, _ = m.privacy.blur(frame)
-        timings["blur"] += time.time() - t2
-        t3 = time.time()
-        ok, jpg = cv2.imencode(".jpg", blurred, [cv2.IMWRITE_JPEG_QUALITY, 88])
+        if o.frame not in done:  # each frame is outlined and blurred once, however many potholes share it
+            enc = cache / f"{o.frame}.enc"
+            if not enc.exists():
+                raise ValueError("Candidate frames are no longer stored; reprocessing needs the original video.")
+            frame = cv2.imdecode(np.frombuffer(_enc_read(enc), np.uint8), cv2.IMREAD_COLOR)
+            t1 = time.time()
+            outlines = m.segmenter.outlines(frame, [b for _, b in visible])
+            timings["outline"] += time.time() - t1
+            t2 = time.time()
+            blurred, _ = m.privacy.blur(frame)
+            timings["blur"] += time.time() - t2
+            t3 = time.time()
+            ok, jpg = cv2.imencode(".jpg", blurred, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            timings["encode"] += time.time() - t3
+            done[o.frame] = (outlines, jpg.tobytes())
+        polys, jpeg = done[o.frame]
         fname = f"{codes[tr.id]}.jpg"
-        (frames_dir / fname).write_bytes(jpg.tobytes())
-        timings["encode"] += time.time() - t3
+        (frames_dir / fname).write_bytes(jpeg)
         others, outline = [], None
         for (tid, b), poly in zip(visible, polys):
             if tid == tr.id:
@@ -286,15 +296,15 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
         if job:
             job.update(progress=round(0.8 + 0.18 * (i + 1) / total, 4), info={**info, "timings": timings})
     usable = [x for x in samples if x.get("q") is None]
-    analysed = len(usable) * step / meta["fps"]
-    unusable = (len(samples) - len(usable)) * step / meta["fps"]
+    unusable = min(meta["duration_s"], (len(samples) - len(usable)) * step / meta["fps"])
+    analysed = max(0.0, min(len(usable) * step / meta["fps"], meta["duration_s"] - unusable))
     with db.tx() as c:
         c.execute("DELETE FROM potholes WHERE survey_id=?", (s["id"],))
         for r in new_rows:
             cols = ",".join(r)
             c.execute(f"INSERT INTO potholes ({cols}) VALUES ({','.join('?' * len(r))})", tuple(r.values()))
         c.execute("UPDATE surveys SET status='ready', analysed_s=?, unusable_s=?, error=NULL, updated_at=? WHERE id=?",
-                  (min(analysed, meta["duration_s"]), unusable, db.now(), s["id"]))
+                  (analysed, unusable, db.now(), s["id"]))
     from .. import locations
     locations.apply(s["id"])
     for p in frames_dir.glob("*.jpg"):

@@ -55,7 +55,7 @@ export default function Landing() {
         <h2 className="s-h2">Four steps, and a person decides.</h2>
         <div className="steps">
           {[["Record the road", "Mount a camera facing forward and drive the route. A GPS logger running at the same time lets RoadScope place each pothole on a map."],
-            ["Upload the video", "Upload the file and watch it being analysed. Faces and number plates are blurred in every image RoadScope keeps."],
+            ["Upload the video", "Upload the file and watch it being analysed. People and vehicles it detects are blurred in every image RoadScope keeps."],
             ["Review the detections", "Each pothole is counted once and outlined on its clearest frame. Confirm it, or dismiss it if it is not a pothole."],
             ["Export the report", "Download a PDF to share, or a CSV with one row per pothole for spreadsheets and GIS."]].map(([t, d], i) => (
             <div key={t} className="step"><div className="n">0{i + 1}</div><h3>{t}</h3><p>{d}</p></div>
@@ -70,7 +70,7 @@ export default function Landing() {
           {[["Counted once", "A pothole seen in many frames is one detection with one ID, not forty."],
             ["Outlined", "Each pothole is outlined on the frame where it is clearest, so a reviewer can judge it quickly."],
             ["A map", "When a GPS track from the drive is added, every pothole gets a position and the route is drawn."],
-            ["A review step", "Nothing counts until a person has looked at it. Dismissed detections leave the totals and the reports."],
+            ["A review step", "A person confirms or dismisses each detection. Dismissed ones leave the totals and the reports."],
             ["Network comparison", "Compare two surveys side by side: pothole counts and surveyed length now, volume and repair cost with LiDAR."],
             ["PDF and CSV", "Reports carry the method, the data sources and every review decision, with blurred images."]].map(([t, d]) => (
             <div key={t} className="feature"><b>{t}</b><span>{d}</span></div>

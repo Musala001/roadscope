@@ -24,7 +24,7 @@ export function ProcessingView({ survey, job, onChanged }: { survey: Survey; job
       <div className="card view">
         <div className="view-head">
           <div className="tabs" role="tablist"><button role="tab" aria-selected="true"><Loader2 size={14} className="spin" />Live detection</button></div>
-          <span className="label view-mode">Preview · faces and plates blurred</span>
+          <span className="label view-mode">Preview · people and vehicles blurred</span>
         </div>
         <div className="view-body">
           {survey.has_preview ? (
@@ -32,7 +32,7 @@ export function ProcessingView({ survey, job, onChanged }: { survey: Survey; job
           ) : (
             <div className="state"><div className="state-box"><div className="state-icon"><Loader2 size={18} className="spin" /></div>
               <h3>{queuedBehind ? "Waiting for the processing engine" : "Starting…"}</h3>
-              <p>{queuedBehind ? (engineOnline === false ? "The processing engine is offline. Start RoadScope with ./roadscope start." : "Another survey is being processed first.") : "Loading the models. The first preview frame appears within a minute."}</p></div></div>
+              <p>{queuedBehind ? (engineOnline === false ? "The processing engine is offline. Start RoadScope with ./roadscope.sh start." : "Another survey is being processed first.") : "Loading the models. The first preview frame appears within a minute."}</p></div></div>
           )}
         </div>
         <div className="view-caption">

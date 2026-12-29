@@ -1,5 +1,23 @@
 {
-  "_comment": "Pick the active detector with ROADSCOPE_DETECTOR in .env. Adding a model = one entry here.",
+  "_comment": "Pick the active detector with ROADSCOPE_DETECTOR in .env. Adding a model = one entry here. default_sensitivity is the score a detection needs to start a pothole in new surveys.",
+  "preview-pothole-rfdetr-nano": {
+    "label": "Preview model",
+    "description": "RF-DETR Nano fine-tuned on potholes by Infra Intelligence (Hugging Face). Not trained by RoadScope.",
+    "kind": "dets6-onnx",
+    "hf_repo": "infra-intelligence/pothole-rfdetr-nano",
+    "hf_file": "pothole_rfdetr_nano_v4_r1.onnx",
+    "sha256": "41059ced7b6b58d7308d2d216e18f9ae56d9138f1623f711634d0266c0edbd02",
+    "resolution": 384,
+    "class_names": [
+      "pothole"
+    ],
+    "pothole_class": 0,
+    "default_sensitivity": 0.45,
+    "weights_licence": "Apache-2.0",
+    "data_licence": "RDD2022 (CC BY 4.0 on figshare, CC BY-SA 4.0 on GitHub), Hazels Space road damage dataset (CC BY 4.0), publisher's own images",
+    "credit": "Model: Pothole RF-DETR Nano v4 by Infra Intelligence (Apache-2.0), based on RF-DETR by Roboflow. Trained on images from RDD2022 (Arya et al., CC BY-SA 4.0) and Road Damage|Manhole|Sewer Covers (Hazels Space, CC BY 4.0).",
+    "source_url": "https://huggingface.co/infra-intelligence/pothole-rfdetr-nano"
+  },
   "preview-rfdetr-small-rdd2022": {
     "label": "Preview model",
     "description": "RF-DETR Small fine-tuned on RDD2022 by dronefreak (Hugging Face). Not trained or evaluated by RoadScope.",
@@ -8,12 +26,18 @@
     "hf_file": "checkpoint_best_total.pth",
     "variant": "small",
     "resolution": 512,
-    "class_names": ["longitudinal_crack", "transverse_crack", "alligator_crack", "pothole"],
+    "class_names": [
+      "longitudinal_crack",
+      "transverse_crack",
+      "alligator_crack",
+      "pothole"
+    ],
     "pothole_class": 3,
     "weights_licence": "Apache-2.0",
     "data_licence": "RDD2022 images CC BY-SA 4.0",
     "credit": "Model: dronefreak/rdd2022-rfdetr-small (Apache-2.0), RF-DETR by Roboflow. Trained on RDD2022 (Arya et al., 2022, CC BY-SA 4.0).",
-    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-small"
+    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-small",
+    "default_sensitivity": 0.35
   },
   "preview-rfdetr-medium-rdd2022": {
     "label": "Preview model",
@@ -23,11 +47,17 @@
     "hf_file": "checkpoint_best_total.pth",
     "variant": "medium",
     "resolution": 576,
-    "class_names": ["longitudinal_crack", "transverse_crack", "alligator_crack", "pothole"],
+    "class_names": [
+      "longitudinal_crack",
+      "transverse_crack",
+      "alligator_crack",
+      "pothole"
+    ],
     "pothole_class": 3,
     "weights_licence": "Apache-2.0",
     "data_licence": "RDD2022 images CC BY-SA 4.0",
     "credit": "Model: dronefreak/rdd2022-rfdetr-medium (Apache-2.0), RF-DETR by Roboflow. Trained on RDD2022 (Arya et al., 2022, CC BY-SA 4.0).",
-    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-medium"
+    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-medium",
+    "default_sensitivity": 0.35
   }
 }

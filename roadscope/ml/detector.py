@@ -48,8 +48,19 @@ def export_onnx(model_id: str) -> Path:
     out = onnx_path(model_id)
     if out.exists():
         return out
-    import rfdetr  # heavy import, only at setup time
     from huggingface_hub import hf_hub_download
+
+    if info["kind"] == "dets6-onnx":  # published as ONNX: download and verify, nothing to export
+        import hashlib
+        import shutil
+
+        got = Path(hf_hub_download(info["hf_repo"], info["hf_file"]))
+        if hashlib.sha256(got.read_bytes()).hexdigest() != info["sha256"]:
+            raise ValueError(f"The downloaded model file for '{model_id}' does not match its recorded checksum.")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(got, out)
+        return out
+    import rfdetr  # heavy import, only at setup time
 
     cls = {"small": rfdetr.RFDETRSmall, "medium": rfdetr.RFDETRMedium, "nano": rfdetr.RFDETRNano}[info["variant"]]
     weights = hf_hub_download(info["hf_repo"], info["hf_file"])
@@ -81,7 +92,9 @@ class Detector:
 
     def _prep(self, bgr: np.ndarray) -> np.ndarray:
         rgb = cv2.cvtColor(cv2.resize(bgr, (self.n, self.n), interpolation=cv2.INTER_LINEAR), cv2.COLOR_BGR2RGB)
-        x = (rgb.astype(np.float32) / 255.0 - MEAN) / STD
+        x = rgb.astype(np.float32)
+        if self.info["kind"] != "dets6-onnx":  # that format normalises inside the model
+            x = (x / 255.0 - MEAN) / STD
         return np.ascontiguousarray(x.transpose(2, 0, 1)[None])
 
     def detect(self, bgr: np.ndarray, floor: float = 0.10) -> list[Detection]:
@@ -90,6 +103,9 @@ class Detector:
         h, w = bgr.shape[:2]
         with self._lock:
             res = self.compiled([self._prep(bgr)])
+        if self.info["kind"] == "dets6-onnx":  # rows of x1, y1, x2, y2 (0..1), score, class
+            return nms([Detection((float(x0 * w), float(y0 * h), float((x1 - x0) * w), float((y1 - y0) * h)), float(sc))
+                        for x0, y0, x1, y1, sc, c in res[self.compiled.outputs[0]][0] if sc >= floor and int(c) == self.cls], 0.6)
         boxes = res[self.compiled.outputs[0]][0]
         logits = res[self.compiled.outputs[1]][0]
         scores = 1.0 / (1.0 + np.exp(-logits[:, self.cls]))

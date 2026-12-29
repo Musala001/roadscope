@@ -27,6 +27,20 @@ class ReportError(Exception):
     pass
 
 
+def fmt_dur(t: float | None) -> str:
+    if t is None:
+        return "—"
+    m, sec = divmod(int(round(t)), 60)
+    return f"{m} min {sec} s" if m else f"{sec} s"
+
+
+def fmt_date(iso: str) -> str:
+    try:
+        return dt.date.fromisoformat(iso).strftime("%d %b %Y").lstrip("0")
+    except (TypeError, ValueError):
+        return iso or ""
+
+
 def fmt_t(t: float | None) -> str:
     if t is None:
         return "—"
@@ -114,13 +128,16 @@ def _route_svg(coords: list[list[float]] | None, pins: list[dict], w: int = 640,
             f'<polyline points="{line}" fill="none" stroke="#7b63e0" stroke-width="3" stroke-dasharray="7 4"/>{dots}</svg>')
 
 
+LOGO = ('<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#101323" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+        '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M12 8.2 15.8 12 12 15.8 8.2 12Z"/></svg>')
+
 TEMPLATE = Environment(autoescape=True).from_string(r"""<!doctype html><html><head><meta charset="utf-8"><title>{{ title }}</title>
 <style>{{ fonts|safe }}
 @page{size:A4;margin:16mm 14mm 18mm}
 *{box-sizing:border-box}body{font-family:Inter,sans-serif;color:#141a26;font-size:10pt;margin:0}
 .mono{font-family:'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase;font-size:7.5pt;color:#5b4bb3}
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13pt}
-.logo{width:22px;height:22px;border-radius:6px;background:#ae98ff;display:inline-block}
+.logo{width:22px;height:22px;border-radius:6px;background:#ae98ff;display:inline-grid;place-items:center}
 h1{font-size:20pt;margin:14px 0 2px}h2{font-size:12pt;margin:18px 0 8px}h3{font-size:11pt;margin:0 0 4px}
 .muted{color:#5d6576}.small{font-size:8.5pt}
 table{width:100%;border-collapse:collapse;font-size:8.8pt}
@@ -136,7 +153,7 @@ td{padding:6px 7px;border-bottom:1px solid #dfe3ec;vertical-align:top}
 .det .meta{flex:1}.pin{font-family:'JetBrains Mono',monospace;font-size:9px;fill:#141a26}
 .pb{page-break-before:always}footer{margin-top:18px;font-size:7.5pt;color:#7b8396}
 </style></head><body>
-<div class="brand"><span class="logo"></span>RoadScope</div>
+<div class="brand"><span class="logo">{{ logo|safe }}</span>RoadScope</div>
 <div class="mono" style="margin-top:14px">{{ kind_label }} / {{ s.code }} / generated {{ generated }}</div>
 <h1>{{ s.name }}</h1>
 <div class="muted">{{ subtitle }}</div>
@@ -236,9 +253,9 @@ def survey_report(ws: str, s: dict, kind: str, include_dismissed: bool) -> dict:
     analysed = s["analysed_s"] or 0
     dur = s["duration_s"] or 0
     details = [("Survey", f"{s['code']} · {s['name']}"), ("Road", s["road"] or "—"), ("Area", s["area"] or "—"),
-               ("Direction / lane", " / ".join(x for x in (s["direction"], s["lane"]) if x) or "—"), ("Survey date", s["survey_date"] or "—"),
-               ("Video", f"{vm.get('filename', '—')} · {vm.get('width')}×{vm.get('height')} · {fmt_t(dur)}"),
-               ("Footage analysed", f"{fmt_t(analysed)} of {fmt_t(dur)}" + (f" ({fmt_t(s['unusable_s'])} too dark or blurred)" if s["unusable_s"] else "")),
+               ("Direction / lane", " / ".join(x for x in (s["direction"], s["lane"]) if x) or "—"), ("Survey date", fmt_date(s["survey_date"]) or "—"),
+               ("Video", f"{vm.get('filename', '—')} · {vm.get('width')}×{vm.get('height')} · {fmt_dur(dur)}"),
+               ("Footage analysed", f"{fmt_dur(analysed)} of {fmt_dur(dur)}" + (f" ({fmt_dur(s['unusable_s'])} too dark or blurred, not analysed)" if (s["unusable_s"] or 0) >= 0.5 else "")),
                ("Location", {"none": "No GPS", "gpx": "GPX track", "csv": "CSV track", "srt": "Subtitle (SRT) track"}.get(s["location_source"], s["location_source"]))]
     if s.get("credit"):
         details.append(("Footage source", s["credit"]))
@@ -248,9 +265,9 @@ def survey_report(ws: str, s: dict, kind: str, include_dismissed: bool) -> dict:
               ("Outlines", "SAM 2.1 tiny, prompted with each detection box"),
               ("Measurements", "Depth and volume need an aligned LiDAR scan" if not any(p.get("measurement") for p in live) else "From aligned LiDAR returns, measured against a fitted road surface"),
               ("Sensitivity", f"{s['sensitivity']:.2f}")]
-    subtitle = " · ".join(x for x in (s["area"], " ".join(x for x in (s["direction"], s["road"]) if x), s["survey_date"]) if x)
+    subtitle = " · ".join(x for x in (s["area"], " ".join(x for x in (s["direction"], s["road"]) if x), fmt_date(s["survey_date"])) if x)
     out = rdir / f"{s['code']}-report-{stamp}.pdf"
-    html_text = TEMPLATE.render(title=f"{s['code']} {s['name']}", fonts=_font_face(), s=s, kind_label="Survey report",
+    html_text = TEMPLATE.render(logo=LOGO, title=f"{s['code']} {s['name']}", fonts=_font_face(), s=s, kind_label="Survey report",
                                 generated=dt.datetime.now().strftime("%d %b %Y %H:%M"), subtitle=subtitle, n_live=len(live), counts=counts,
                                 coverage="—" if s["coverage_m"] is None else f"{s['coverage_m'] / 1000:.1f} km",
                                 n_reviewed=sum(1 for p in live if p["review_state"] == "reviewed"), details=details, method=method,

@@ -128,3 +128,41 @@ def test_nested_boxes_are_one_pothole():
     outer = moving(3, 6, w=120, h=60)
     inner = [(st, (b[0] + b[2] * 0.2, b[1] + b[3] * 0.2, b[2] * 0.5, b[3] * 0.5), 0.5) for st, b, _ in outer]
     assert len(tracking.run(samples_from(outer, inner), tracking.TrackerConfig())) == 1
+
+
+def test_neighbouring_potholes_share_a_best_frame():
+    from roadscope.pipeline.tracking import Obs, Track, best_observations
+    def tr(i, x, scores):
+        t = Track(i)
+        t.obs = [Obs(k, k, k / 4, (x, 300, 80, 40), s) for k, s in enumerate(scores)]
+        return t
+    best = best_observations([tr(1, 100, [.6, .80, .78]), tr(2, 300, [.5, .75, .80]), tr(3, 500, [.9, .3, .3])], 1000, 600)
+    assert best[1].frame == best[2].frame   # nearly as good in a shared frame: outlined once
+    assert best[3].frame == 0               # clearly better elsewhere: keeps its own frame
+
+
+def test_camera_shake_does_not_swap_identities():
+    """Two potholes 60 px apart; the camera tilts by exactly that gap, so without motion data they look swapped."""
+    from roadscope.pipeline import tracking
+    a, b = (200, 300, 90, 40), (200, 360, 90, 40)
+    moved = lambda bx, dy: [bx[0], bx[1] + dy, bx[2], bx[3], .8]
+    samples = [{"step": i, "frame": i * 6, "t": i / 4, "m": [1, 0, 0, 0, 1, 60 if i == 3 else 0],
+                "dets": [moved(a, 60 if i >= 3 else 0), moved(b, 60 if i >= 3 else 0)]} for i in range(6)]
+    tracks = tracking.run(samples, tracking.TrackerConfig(high=.45))
+    assert [t.hits for t in tracks] == [6, 6]
+    for t in tracks:
+        assert t.obs[3].box[1] - t.obs[2].box[1] == 60  # each followed its own pothole
+
+
+def test_camera_motion_is_measured_from_the_picture():
+    import cv2
+    import numpy as np
+    from roadscope.pipeline.motion import CameraMotion
+    rng = np.random.default_rng(0)
+    big = cv2.GaussianBlur(rng.integers(0, 255, (900, 1200, 3), dtype=np.uint8), (0, 0), 3)
+    big = cv2.normalize(big, None, 0, 255, cv2.NORM_MINMAX)
+    cam = CameraMotion()
+    assert cam.step(big[100:740, 100:1060]) is None          # nothing to compare with yet
+    m = cam.step(big[70:710, 80:1040])                        # view moves up 30 and left 20: content moves down and right
+    assert m is not None and abs(m[2] - 20) < 1.5 and abs(m[5] - 30) < 1.5
+    assert cam.step(np.zeros((640, 960, 3), np.uint8)) is None  # no texture: unknown, not zero
