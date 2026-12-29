@@ -71,6 +71,14 @@ The Kaggle notebook now compares our own model with this Nano model, so the bar 
 - **Known limit:** if the camera turns away from a pothole for more than about two seconds and comes back, it is counted again. This happens in the first 25 s of your clip, where the person filming stands still and pans around.
 - The counting error is **not measured**. It needs a person to count the potholes in a video.
 
+**Result on the owner's clip (RS-003, 113 s, preview Nano model, sensitivity 0.45): 77 listed. Do not quote this as the number of potholes.**
+Every detection was looked at once on its best frame by Claude. This is not a ground-truth count.
+
+- 35 of the 77 come from the first 27 s, where the camera pans over the same few potholes. Many are repeats.
+- Clear false alarm: PH-073 is the vehicle's wing mirror. PH-029 and PH-033 are loose debris inside a large pothole, not the pothole itself.
+- PH-067 and PH-068 look like the gravel shoulder, not the road surface.
+- Missed: the very large pothole filling the lower frame at about 24 to 26 s, and the large broken areas around 102 to 110 s, are not outlined as a whole.
+
 ## 5. Privacy
 
 - Every stored or served image is blurred first: live previews, best frames, report images.
