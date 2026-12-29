@@ -46,6 +46,13 @@ export function SiteFooter() {
 }
 
 export function ContactForm() {
+  return process.env.NEXT_PUBLIC_SITE_ONLY ? (
+    <div className="card contact-form"><h3 style={{ margin: 0, fontSize: 17 }}>Messages aren’t connected yet</h3>
+      <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>This preview of the website can’t deliver messages, so the form is switched off rather than losing what you write.</p></div>
+  ) : <LiveContactForm />;
+}
+
+function LiveContactForm() {
   const [f, setF] = useState({ name: "", email: "", organisation: "", message: "", website: "" });
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [err, setErr] = useState("");
