@@ -122,3 +122,9 @@ def test_faa_astm_grid(depth, diam, grade):
 def test_provisional_label():
     g, basis = provisional_size_only(300)
     assert g == "moderate" and basis == "Provisional · size only"
+
+
+def test_nested_boxes_are_one_pothole():
+    outer = moving(3, 6, w=120, h=60)
+    inner = [(st, (b[0] + b[2] * 0.2, b[1] + b[3] * 0.2, b[2] * 0.5, b[3] * 0.5), 0.5) for st, b, _ in outer]
+    assert len(tracking.run(samples_from(outer, inner), tracking.TrackerConfig())) == 1

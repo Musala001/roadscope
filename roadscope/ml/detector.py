@@ -111,11 +111,19 @@ def iou(a, b) -> float:
     return 0.0 if u <= 0 else inter / u
 
 
-def nms(dets: list[Detection], thr: float) -> list[Detection]:
-    """DETR outputs rarely overlap, but duplicate queries happen at low scores."""
+def containment(a, b) -> float:
+    """Share of the smaller box that lies inside the other."""
+    ix = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    small = min(a[2] * a[3], b[2] * b[3])
+    return 0.0 if small <= 0 else ix * iy / small
+
+
+def nms(dets: list[Detection], thr: float, contain: float = 0.8) -> list[Detection]:
+    """DETR sometimes returns duplicate or nested boxes for one object: keep the most confident."""
     dets = sorted(dets, key=lambda d: -d.score)
     kept: list[Detection] = []
     for d in dets:
-        if all(iou(d.box, k.box) < thr for k in kept):
+        if all(iou(d.box, k.box) < thr and containment(d.box, k.box) < contain for k in kept):
             kept.append(d)
     return kept

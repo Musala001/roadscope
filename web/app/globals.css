@@ -74,7 +74,7 @@ button { cursor: pointer; }
 .brand { display: flex; align-items: center; gap: 10px; }
 .brand-mark { width: 34px; height: 34px; border-radius: 8px; background: var(--logo); display: grid; place-items: center; color: #101323; flex: none; }
 .brand-name { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
-.app-nav { display: flex; gap: 8px; margin-left: 39px; }
+.app-nav { display: flex; gap: 20px; margin-left: 39px; }
 .app-nav a { height: 31px; padding: 0 12px; display: inline-flex; align-items: center; border-radius: 7px; font-size: 13px; font-weight: 500; color: var(--text-2); }
 .app-nav a:hover { color: var(--text); }
 .app-nav a[aria-current="page"] { background: var(--nav-active); color: #d3c5ff; }
@@ -98,12 +98,12 @@ button { cursor: pointer; }
 .crumbs { font-family: var(--mono); font-size: 10px; text-transform: uppercase; color: var(--accent); padding-top: 25px; display: flex; gap: 0; height: 37px; align-items: center; }
 .crumbs .sep { color: var(--text-3); margin: 0 18px; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }
-.h1 { font-size: 31px; font-weight: 700; letter-spacing: -0.012em; margin: 3px 0 0; line-height: 38px; }
+.h1 { font-size: 31px; font-weight: 700; letter-spacing: -0.012em; margin: 7px 0 0; line-height: 38px; }
 .meta { display: flex; align-items: center; gap: 0; color: var(--text-2); font-size: 12px; margin-top: 4px; height: 18px; }
 .meta svg { margin-right: 7px; color: var(--text-2); }
 .meta .sep { margin: 0 8px; }
 .stats { height: 57px; border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--card); display: flex; align-items: center;
-  padding: 0 18px; gap: 46px; margin-top: 10px; flex: none; }
+  padding: 0 18px; gap: 25px; margin-top: -2px; flex: none; }
 .stat b { display: block; font-size: 19px; font-weight: 600; line-height: 22px; letter-spacing: -0.01em; }
 .stat b.high { color: var(--high); }
 .stat .label { display: block; margin-top: 5px; color: var(--text-3); }
@@ -158,7 +158,7 @@ button { cursor: pointer; }
 
 /* ---------- Selected detection panel ---------- */
 .panel { height: 540px; padding: 0 17px; display: flex; flex-direction: column; overflow: hidden; }
-.panel-top { display: flex; align-items: center; justify-content: space-between; height: 23px; margin-top: 13px; }
+.panel-top { display: flex; align-items: center; justify-content: space-between; height: 23px; margin-top: 10px; }
 .sev-chip { height: 23px; padding: 0 8px; border-radius: var(--r-chip); display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 500; white-space: nowrap; border: 0; }
 .sev-chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .sev-high { background: var(--high-bg); color: var(--high); }
@@ -194,7 +194,9 @@ button.sev-chip:hover { filter: brightness(1.12); }
 .review-status .dot { background: var(--mod); }
 .review-status .dot.done { background: var(--low); }
 .review-status .dot.dismissed { background: var(--text-4); }
-.review-actions { display: flex; gap: 8px; }
+.review-actions { display: flex; gap: 6px; }
+.review-actions .btn.md { height: 30px; padding: 0 10px; }
+.review-actions .btn.primary { padding: 0 12px; }
 
 /* ---------- Register ---------- */
 .reg-head { display: flex; align-items: center; justify-content: space-between; margin-top: 18px; height: 32px; }
@@ -286,8 +288,8 @@ textarea.input { height: auto; min-height: 110px; padding: 9px 10px; resize: ver
 .net-label.b { color: var(--low); } .net-label.b i { background: var(--low); }
 .net-name { font-size: 17px; font-weight: 600; margin-top: 12px; }
 .net-sub { color: var(--text-2); font-size: 12px; margin-top: 4px; }
-.net-split { border-top: 1px solid var(--border); margin-top: 17px; padding-top: 16px; display: flex; justify-content: space-between; align-items: flex-end; }
-.net-big { font-size: 27px; font-weight: 600; letter-spacing: -0.01em; margin-top: 6px; line-height: 32px; }
+.net-split { border-top: 1px solid var(--border); margin-top: 9px; padding-top: 14px; display: flex; justify-content: space-between; align-items: flex-end; }
+.net-big { font-size: 27px; font-weight: 600; letter-spacing: -0.01em; margin-top: 4px; line-height: 32px; }
 .net-big.a { color: var(--accent); } .net-big.b { color: var(--low); } .net-big.none { color: var(--text-3); font-size: 15px; font-weight: 500; }
 .cost-card { background: var(--cost-card); border-color: var(--cost-border); }
 .cmp-select { background: transparent; border: 0; color: var(--text); font-size: 17px; font-weight: 600; padding: 0; margin-top: 10px; max-width: 100%; appearance: none; cursor: pointer; }

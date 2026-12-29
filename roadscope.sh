@@ -13,7 +13,10 @@ mkdir -p "$RUN" "$LOGS"
 
 is_up() { [ -f "$RUN/$1.pid" ] && kill -0 "$(cat "$RUN/$1.pid")" 2>/dev/null; }
 launch() { local name=$1; shift; if is_up "$name"; then echo "  $name already running"; return; fi
-  nohup "$@" >"$LOGS/$name.log" 2>&1 & echo $! >"$RUN/$name.pid"; echo "  $name started (pid $!)"; }
+  setsid nohup "$@" >"$LOGS/$name.log" 2>&1 < /dev/null & echo $! >"$RUN/$name.pid"; echo "  $name started (pid $!)"; }
+# each service runs in its own session, so stopping it stops its children too (npx -> next-server)
+stop_one() { [ -f "$RUN/$1.pid" ] || return 0; local p; p=$(cat "$RUN/$1.pid")
+  if kill -0 "$p" 2>/dev/null; then kill -TERM -- "-$p" 2>/dev/null || kill "$p"; echo "  $1 stopped"; fi; rm -f "$RUN/$1.pid"; }
 
 case "${1:-start}" in
   setup)
@@ -27,6 +30,7 @@ case "${1:-start}" in
     echo "Setup done. Run: ./roadscope.sh start" ;;
   start)
     [ -x "$PY" ] || { echo "Run ./roadscope.sh setup first."; exit 1; }
+    if ! is_up web && curl -fs -o /dev/null http://127.0.0.1:3000/; then echo "Port 3000 is already in use by another program. Stop it first."; exit 1; fi
     [ -d web/.next ] || (cd web && NEXT_TELEMETRY_DISABLED=1 npx next build)
     echo "Starting RoadScope"
     launch api "$ROOT/.venv/bin/uvicorn" roadscope.api:app --host 127.0.0.1 --port 8000
@@ -35,7 +39,7 @@ case "${1:-start}" in
     for _ in $(seq 1 40); do curl -fs -o /dev/null http://127.0.0.1:3000/ && break; sleep 1; done
     echo "RoadScope is running: http://127.0.0.1:3000  (stop with ./roadscope.sh stop)" ;;
   stop)
-    for n in web worker api; do if is_up "$n"; then kill "$(cat "$RUN/$n.pid")" && echo "  $n stopped"; fi; rm -f "$RUN/$n.pid"; done ;;
+    for n in web worker api; do stop_one "$n"; done ;;
   status)
     for n in api worker web; do if is_up "$n"; then echo "  $n running (pid $(cat "$RUN/$n.pid"))"; else echo "  $n stopped"; fi; done ;;
   test)

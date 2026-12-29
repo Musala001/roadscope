@@ -147,6 +147,7 @@ class Tracker:
     def result(self) -> list[Track]:
         tracks = sorted(self.finished + self.active, key=lambda t: t.obs[0].step)
         tracks = merge_fragments(tracks, self.cfg.merge_gap)
+        tracks = merge_nested(tracks)
         out = [t for t in tracks if t.hits >= self.cfg.min_hits or t.peak >= self.cfg.single_hit_score]
         for n, t in enumerate(out, 1):
             t.id = n
@@ -175,6 +176,37 @@ def merge_fragments(tracks: list[Track], gap: int) -> list[Track]:
                     a.update(o)
                 tracks.remove(best)
                 changed = True
+                break
+    return tracks
+
+
+def _contain(a, b) -> float:
+    ix = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    small = min(a[2] * a[3], b[2] * b[3])
+    return 0.0 if small <= 0 else ix * iy / small
+
+
+def merge_nested(tracks: list[Track], contain: float = 0.7, min_shared: int = 2) -> list[Track]:
+    """Two tracks that sit one inside the other in the same frames are one object seen as two boxes."""
+    tracks = list(tracks)
+    changed = True
+    while changed:
+        changed = False
+        for a in tracks:
+            fa = {o.step: o for o in a.obs}
+            for b in tracks:
+                if b is a:
+                    continue
+                shared = [(fa[o.step], o) for o in b.obs if o.step in fa]
+                if len(shared) >= min_shared and np.mean([_contain(x.box, y.box) for x, y in shared]) > contain:
+                    keep, drop = (a, b) if a.peak >= b.peak else (b, a)
+                    have = {o.step for o in keep.obs}
+                    keep.obs = sorted(keep.obs + [o for o in drop.obs if o.step not in have], key=lambda o: o.step)
+                    tracks.remove(drop)
+                    changed = True
+                    break
+            if changed:
                 break
     return tracks
 

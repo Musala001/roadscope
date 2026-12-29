@@ -131,7 +131,7 @@ export function Compare() {
       <div className="crumbs"><span>Compare</span><span className="sep">/</span><span>Repair planning</span></div>
       <div className="page-head">
         <div><h1 className="h1">Road network comparison</h1><div className="meta">Compare surveyed road coverage, measured pothole volume, and estimated patching costs.</div></div>
-        <span className="count-chip mono" style={{ fontSize: 9, marginTop: 30, height: 22, padding: "0 9px" }}>CURRENCY · {config.currency}</span>
+        <span className="count-chip mono" style={{ fontSize: 9, marginTop: 17, height: 22, padding: "0 9px" }}>CURRENCY · {config.currency}</span>
       </div>
       <div className="cmp-top">
         <NetCard side={a} which="a" options={ready.filter((s) => s.id !== config.survey_b)} value={config.survey_a} onChange={(id) => save({ survey_a: id })} rate={rate} currency={config.currency} />
@@ -149,7 +149,7 @@ export function Compare() {
         </div>
       </div>
 
-      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginTop: 26 }}>
+      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", marginTop: 22 }}>
         <div><h3 style={{ margin: 0, fontSize: 17, fontWeight: 600 }}>Pothole detections on the map</h3><div className="muted" style={{ marginTop: 5 }}>See where potholes were detected along each surveyed network.</div></div>
         <div style={{ display: "flex", alignItems: "center", gap: 18, fontSize: 11, color: "var(--text-2)" }}>
           <span><span className="dot" style={{ background: "var(--text)", marginRight: 7 }} />Pothole detection</span>
@@ -157,7 +157,7 @@ export function Compare() {
           <span className="label code-line" style={{ padding: "5px 9px" }}>{mapsConfigured ? "Google satellite" : "Maps not connected"}</span>
         </div>
       </div>
-      <div className="cmp-maps" style={{ marginTop: 18 }}>{mapCard(a, "a")}{mapCard(b, "b")}</div>
+      <div className="cmp-maps" style={{ marginTop: 12 }}>{mapCard(a, "a")}{mapCard(b, "b")}</div>
 
       <div className="cmp-row">
         <div className="card cost-chart">

@@ -50,17 +50,17 @@ class Segmenter:
         self._dec_cache: dict[int, object] = {}
         self.model_id = SAM_REPO
 
-    def _decoder(self, n_boxes: int):
-        # Reshape to static shapes per box count; OpenVINO handles this faster than fully dynamic shapes.
-        if n_boxes not in self._dec_cache:
+    def _decoder(self):
+        # Static shapes (one box per call) run faster in OpenVINO than fully dynamic ones.
+        if 1 not in self._dec_cache:
             m = self.dec_model.clone()
             m.reshape({
-                "input_points": [1, 1, 1, 2], "input_labels": [1, 1, 1], "input_boxes": [1, n_boxes, 4],
+                "input_points": [1, 1, 1, 2], "input_labels": [1, 1, 1], "input_boxes": [1, 1, 4],
                 "image_embeddings.0": [1, 32, 256, 256], "image_embeddings.1": [1, 64, 128, 128],
                 "image_embeddings.2": [1, 256, 64, 64],
             })
-            self._dec_cache[n_boxes] = self.core.compile_model(m, "CPU", self.cfg)
-        return self._dec_cache[n_boxes]
+            self._dec_cache[1] = self.core.compile_model(m, "CPU", self.cfg)
+        return self._dec_cache[1]
 
     def outlines(self, bgr: np.ndarray, boxes: list[tuple[float, float, float, float]]) -> list[list[list[int]] | None]:
         if not boxes:
@@ -73,17 +73,17 @@ class Segmenter:
         with self._lock:
             e = self.enc([x])
             emb = [e[self.enc.outputs[i]] for i in range(3)]
-            dec = self._decoder(len(boxes))
-            # A padding point (label -1) is required by the graph; it carries no information.
-            r = dec({"input_points": np.zeros((1, 1, 1, 2), np.float32), "input_labels": -np.ones((1, 1, 1), np.int64),
-                     "input_boxes": bx, "image_embeddings.0": emb[0], "image_embeddings.1": emb[1], "image_embeddings.2": emb[2]})
-        iou = r[dec.output("iou_scores")][0]
-        masks = r[dec.output("pred_masks")][0]
-        polys: list[list[list[int]] | None] = []
-        for i, box in enumerate(boxes):
-            k = int(np.argmax(iou[i]))
-            m = cv2.resize(masks[i, k], (w, h), interpolation=cv2.INTER_LINEAR) > 0
-            polys.append(mask_to_polygon(m.astype(np.uint8), box))
+            dec = self._decoder()
+            polys: list[list[list[int]] | None] = []
+            for i, box in enumerate(boxes):  # the encoder ran once; the light decoder runs per box
+                # A padding point (label -1) is required by the graph; it carries no information.
+                r = dec({"input_points": np.zeros((1, 1, 1, 2), np.float32), "input_labels": -np.ones((1, 1, 1), np.int64),
+                         "input_boxes": bx[:, i:i + 1], "image_embeddings.0": emb[0], "image_embeddings.1": emb[1],
+                         "image_embeddings.2": emb[2]})
+                iou = r[dec.output("iou_scores")][0, 0]
+                k = int(np.argmax(iou))
+                m = cv2.resize(r[dec.output("pred_masks")][0, 0, k], (w, h), interpolation=cv2.INTER_LINEAR) > 0
+                polys.append(mask_to_polygon(m.astype(np.uint8), box))
         return polys
 
 
