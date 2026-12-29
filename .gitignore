@@ -16,3 +16,5 @@ evaluation/**/*.json
 tests/fixtures/external/
 .pytest_cache/
 tests/visual/node_modules
+web/next-env.d.ts
+web/tsconfig.tsbuildinfo

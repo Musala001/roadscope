@@ -28,7 +28,7 @@ export interface Measurement {
   source: string; source_label: string; length_m: number | null; width_m: number | null; area_m2: number | null;
   max_depth_mm: number | null; volume_l: number | null; diameter_mm?: number | null;
   profile?: { d_m: number; depth_mm: number }[]; section?: { a: number[]; b: number[] }; uncertainty_mm?: number | null;
-  quality?: string; candidate_id?: string; points?: number;
+  quality?: string; candidate_id?: string; points?: number; link?: "auto" | "manual"; match_distance_m?: number | null;
 }
 export interface Pothole {
   id: string; survey_id: string; seq: number; code: string; t_best: number; t_first: number; t_last: number; hits: number;

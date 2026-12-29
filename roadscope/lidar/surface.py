@@ -10,7 +10,7 @@ Method:
   4. Depth of every point = surface - z. A depth raster (linear interpolation of point depths)
      gives volume (sum of depth x cell area), plan area, length/width (minimum-area rectangle)
      and the A-A' profile along the long axis through the deepest cell.
-  5. Max depth is the 99th percentile of point depths inside the outline (robust to single noisy points).
+  5. Max depth is the 98th percentile of per-cell mean depths inside the outline (robust to single noisy points).
 """
 from __future__ import annotations
 
@@ -158,7 +158,12 @@ def measure(pts: np.ndarray, seed_xy: tuple[float, float], window_m: float = 3.0
     di = np.clip(di, 0, None)
     volume_m3 = float(di.sum() * cell * cell)
     area = float(hole.sum() * cell * cell)
-    max_depth = float(np.percentile(depth[inside], 99))
+    # max depth: average point depths per grid cell first (noise shrinks by sqrt(points per cell)),
+    # then take the 98th percentile of cell means, so one noisy return cannot set the maximum
+    dsum = np.zeros((n, n)); dcnt = np.zeros((n, n))
+    np.add.at(dsum, (iy[inside], ix[inside]), depth[inside]); np.add.at(dcnt, (iy[inside], ix[inside]), 1)
+    cell_means = dsum[dcnt > 0] / dcnt[dcnt > 0]
+    max_depth = float(np.percentile(cell_means, 98))
     mean_depth = float(volume_m3 / area) if area > 0 else 0.0
 
     # outline polygon and minimum-area rectangle

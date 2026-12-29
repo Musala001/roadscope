@@ -44,7 +44,7 @@ def tile_dir(survey: dict) -> Path:
     return storage.survey_dir(survey["workspace_id"], survey["id"]) / "lidar" / "tiles"
 
 
-def load_points(survey: dict, x0: float, y0: float, x1: float, y1: float, ground_only: bool = True) -> np.ndarray:
+def load_points(survey: dict, x0: float, y0: float, x1: float, y1: float, ground_only: bool = False) -> np.ndarray:
     """Points (float64 world coords) inside a box, read from the tiles that overlap it."""
     td = tile_dir(survey)
     info = json.loads((td / "index.json").read_text())
@@ -56,8 +56,6 @@ def load_points(survey: dict, x0: float, y0: float, x1: float, y1: float, ground
             if not p.exists():
                 continue
             a = np.load(p)
-            if ground_only and info.get("has_ground_class"):
-                a = a[a[:, 3] == 2]
             xyz = a[:, :3].astype(np.float64) + (ox, oy, oz)
             m = (xyz[:, 0] >= x0) & (xyz[:, 0] <= x1) & (xyz[:, 1] >= y0) & (xyz[:, 1] <= y1)
             out.append(xyz[m])
@@ -138,8 +136,7 @@ def run(job_row: dict) -> None:
         cells = np.unique(np.floor(arr[:, :2]).astype(np.int64), axis=0)
         occupied += len(cells)
         if len(sample) < 3:
-            g = arr[arr[:, 3] == 2] if has_ground else arr
-            sample.append(g[:, :3].astype(np.float64))
+            sample.append(arr[:, :3].astype(np.float64))
     density = done / max(occupied, 1)
     noise = surface.noise_estimate(np.concatenate(sample)) if sample else None
     _set_meta(aid, status="running", crs=crs_name, epsg=crs.to_epsg(), bounds=[float(mins[0]), float(mins[1]), float(maxs[0]), float(maxs[1])],
@@ -150,7 +147,7 @@ def run(job_row: dict) -> None:
     cands = []
     for i, p in enumerate(tiles):
         arr = np.load(p)
-        g = arr[arr[:, 3] == 2] if has_ground else arr
+        g = arr  # classification codes differ between scanners, so all points are used; fits are robust to clutter
         if len(g) < 500:
             continue
         pts = g[:, :3].astype(np.float64) + origin
