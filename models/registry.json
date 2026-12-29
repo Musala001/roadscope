@@ -1,0 +1,33 @@
+{
+  "_comment": "Pick the active detector with ROADSCOPE_DETECTOR in .env. Adding a model = one entry here.",
+  "preview-rfdetr-small-rdd2022": {
+    "label": "Preview model",
+    "description": "RF-DETR Small fine-tuned on RDD2022 by dronefreak (Hugging Face). Not trained or evaluated by RoadScope.",
+    "kind": "rfdetr-onnx",
+    "hf_repo": "dronefreak/rdd2022-rfdetr-small",
+    "hf_file": "checkpoint_best_total.pth",
+    "variant": "small",
+    "resolution": 512,
+    "class_names": ["longitudinal_crack", "transverse_crack", "alligator_crack", "pothole"],
+    "pothole_class": 3,
+    "weights_licence": "Apache-2.0",
+    "data_licence": "RDD2022 images CC BY-SA 4.0",
+    "credit": "Model: dronefreak/rdd2022-rfdetr-small (Apache-2.0), RF-DETR by Roboflow. Trained on RDD2022 (Arya et al., 2022, CC BY-SA 4.0).",
+    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-small"
+  },
+  "preview-rfdetr-medium-rdd2022": {
+    "label": "Preview model",
+    "description": "RF-DETR Medium fine-tuned on RDD2022 by dronefreak (Hugging Face). Not trained or evaluated by RoadScope.",
+    "kind": "rfdetr-onnx",
+    "hf_repo": "dronefreak/rdd2022-rfdetr-medium",
+    "hf_file": "checkpoint_best_total.pth",
+    "variant": "medium",
+    "resolution": 576,
+    "class_names": ["longitudinal_crack", "transverse_crack", "alligator_crack", "pothole"],
+    "pothole_class": 3,
+    "weights_licence": "Apache-2.0",
+    "data_licence": "RDD2022 images CC BY-SA 4.0",
+    "credit": "Model: dronefreak/rdd2022-rfdetr-medium (Apache-2.0), RF-DETR by Roboflow. Trained on RDD2022 (Arya et al., 2022, CC BY-SA 4.0).",
+    "source_url": "https://huggingface.co/dronefreak/rdd2022-rfdetr-medium"
+  }
+}
