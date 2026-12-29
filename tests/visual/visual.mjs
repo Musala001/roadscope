@@ -31,10 +31,25 @@ async function compare(name, shot, baselineFile, rects, dyRange = [-16, 16]) {
   const W = 1440, H = 900;
   const a = readPng(shot);
   const base = readPng(path.join(here, "baseline", baselineFile));
+  // The PNG captures are offset by a few pixels. Rank every offset with a cheap colour difference on a pixel grid,
+  // then run the full comparison on the three best offsets only.
+  const ranked = [];
+  const free = (x, y) => !rects.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
+  for (let dy = dyRange[0]; dy <= dyRange[1]; dy += 1) {
+    let sum = 0, cnt = 0;
+    for (let y = 0; y < H; y += 1) for (let x = y % 3; x < W; x += 3) {
+      const by = y + dy;
+      if (by < 0 || by >= base.height || y >= a.height || x >= base.width || !free(x, y)) continue;
+      const i = (y * a.width + x) * 4, j = (by * base.width + x) * 4;
+      sum += Math.min(60, Math.abs(a.data[i] - base.data[j]) + Math.abs(a.data[i + 1] - base.data[j + 1]) + Math.abs(a.data[i + 2] - base.data[j + 2])); cnt += 1;
+    }
+    ranked.push([sum / cnt, dy]);
+  }
+  ranked.sort((p, q) => p[0] - q[0]);
   let best = null;
-  for (let dy = dyRange[0]; dy <= dyRange[1]; dy += 1) { // the PNG captures are offset by a few pixels: find the best alignment
+  for (const [, dy] of ranked.slice(0, 3)) {
     const A = crop(a, W, H), B = crop(base, W, H, dy);
-    mask(A, rects); mask(B, rects.map(([x0, y0, x1, y1]) => [x0, y0, x1, y1]));
+    mask(A, rects); mask(B, rects);
     const d = new PNG({ width: W, height: H });
     const n = pixelmatch(A.data, B.data, d.data, W, H, { threshold: 0.12, includeAA: false });
     if (!best || n < best.n) best = { n, dy, d, A, B };

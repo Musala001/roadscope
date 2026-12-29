@@ -17,7 +17,7 @@ Where this log differs from PLAN.md, this log is the current state. Newest secti
 | S3 / SeaweedFS | **Local filesystem** under `data/` | Same reason. The storage layer is one module (`roadscope/storage.py`). |
 | Presigned S3 multipart (Uppy) | **Own chunked, resumable upload** (8 MB chunks, resume by asking the server its offset) | No object store. Works through the Next.js proxy. |
 | procrastinate queue | **Jobs table in SQLite** + `roadscope.worker` (claim, heartbeat, resume from checkpoint, cancel flag) | Fewer moving parts. `MAX_CONCURRENT_JOBS` is enforced across workers. |
-| `docker compose up` | **`./roadscope start`** (one command) | No Docker on this machine. |
+| `docker compose up` | **`./roadscope.sh start`** (one command) | No Docker on this machine. |
 | EgoBlur | **RF-DETR Nano (COCO, Apache-2.0) → blur whole people and vehicles** | EgoBlur is two ~400 MB Faster R-CNN models, far too slow on this CPU. Whole-object blur over-blurs on purpose; see §5. |
 | Playwright PDF | **Headless Google Chrome `--print-to-pdf`** from Jinja HTML | Chrome is already installed. No extra browser download. |
 
@@ -42,22 +42,34 @@ Where this log differs from PLAN.md, this log is the current state. Newest secti
 
 ## 4. Detection model
 
-- **Preview model:** `dronefreak/rdd2022-rfdetr-small` (Hugging Face).
-  - **Weights licence: Apache-2.0** (model card `license: apache-2.0`).
-  - Training data: RDD2022, **CC BY-SA 4.0**. Credit shown in the app, the reports and the Terms page: "Model: dronefreak/rdd2022-rfdetr-small (Apache-2.0), RF-DETR by Roboflow. Trained on RDD2022 (Arya et al., 2022, CC BY-SA 4.0)."
-  - Shown in the app as **"Preview model"**. Its published scores (mAP50 64.7 overall, pothole 74.9 on a mixed RDD2022 split) are **not** shown anywhere as ours. The app says "Not yet evaluated by RoadScope on South African test footage".
-- Only the `pothole` class (index 3) is used. Cracks are ignored.
-- **Swappable with one setting:** `ROADSCOPE_DETECTOR` in `.env` names an entry in `models/registry.json`.
-- Runs on CPU through OpenVINO (exported to ONNX at 512 px). Outlines use **SAM 2.1 tiny** (onnx-community export, Apache-2.0), also through OpenVINO: ~20 s per saved frame, vs ~80–95 s in PyTorch.
+**In use: `preview-pothole-rfdetr-nano`** = Pothole RF-DETR Nano v4 by Infra Intelligence (`infra-intelligence/pothole-rfdetr-nano`).
 
-### Test on your video (29 Dec 2026)
+- **Weights licence: Apache-2.0** (model card and NOTICE). Based on RF-DETR by Roboflow (Apache-2.0). The download is checked against the publisher's SHA-256.
+- Training data: RDD2022 (CC BY 4.0 on figshare, CC BY-SA 4.0 on GitHub), Hazels Space road damage dataset (CC BY 4.0), and the publisher's own images. Credit is shown in the app, reports and Terms page.
+- Only 467 training images, mostly Japan, Norway and Czechia. The publisher's own scores come from 29 images and are **not** shown in the app as ours.
+- Shown as **"Preview model"**. Default sensitivity 0.45, the publisher's operating point.
+- Swap models with one setting: `ROADSCOPE_DETECTOR` in `.env` names an entry in `models/registry.json`. New surveys use it; old surveys keep the model they were made with.
 
-`Check how hectic this road is that we had to drive!! Massive potholes!!.mp4`: 113 s, 576×1024 portrait, 24 fps, handheld through the windscreen, no GPS.
+### Why not the model you named first
 
-- RF-DETR **Small**, 1 frame per second (114 frames): **one** pothole detection at or above 0.15 (score 0.35 at 40.0 s). The model mostly labels this road "alligator crack" (86 detections).
-- RF-DETR **Medium** (576 px), spot-checked on 8 frames with squash, letterbox and centre-crop inputs: nothing above 0.05 for potholes. Medium is not better and ~35% slower, so **Small stays the default**.
-- Reading: much of this road is ravelled, patched and broken at the edges rather than having discrete potholes. Some misses may be fair, some are real misses. A count needs a person's labels; nobody has counted the potholes in this clip, so **the counting error is untested**.
-- Frames with detections: see `evaluation/user-clip-1/` (§12).
+You asked for dronefreak's RF-DETR Small trained on RDD2022, then Medium if Small missed too much. Both failed on your clip:
+
+| Frames from your clip with obvious potholes | Small (RDD2022) | Medium (RDD2022) | Pothole Nano |
+|---|---|---|---|
+| 4 s, 20 s, 28 s, 64 s, full frame | nothing at or above 0.15 | not run on these four | 3 to 7 boxes each, best score 0.63 to 0.82 |
+| the same, cropped to the road | nothing at or above 0.15 | not run on these four | 2 to 8 boxes each, best score 0.84 to 0.88 |
+| whole clip | 1 frame above 0.15 | nothing above 0.05 on 8 other frames | see `evaluation/user-clip-1/` |
+
+**Correction:** an earlier version of this log said the road was mostly ravelled and some misses "may be fair". That was wrong. The potholes are large and obvious; the model missed them. Both older models stay in the registry.
+
+The Kaggle notebook now compares our own model with this Nano model, so the bar for swapping is higher.
+
+### Counting each pothole once
+
+- 4 frames per second are analysed (was 2).
+- The camera's movement between samples is measured from road texture (`roadscope/pipeline/motion.py`) and every known pothole is carried along with it. Before this, a tilt of the phone swapped identities.
+- **Known limit:** if the camera turns away from a pothole for more than about two seconds and comes back, it is counted again. This happens in the first 25 s of your clip, where the person filming stands still and pans around.
+- The counting error is **not measured**. It needs a person to count the potholes in a video.
 
 ## 5. Privacy
 
@@ -118,6 +130,17 @@ Chosen for the **Example survey** (closest, honestly labelled):
   - Filmed from a fixed roadside position, not from a vehicle. The app says so.
   - It carries a small third-party watermark ("EasyHtml5Video.com") in the top-right corner.
 
+**Found later, on research repositories (both CC BY 4.0, filmed forward from a moving vehicle):**
+
+- "An Annotated Water-Filled, and Dry Potholes Dataset", Dib, Sirlantzis and Howells: `Dashcam-Front.mp4`, 96 MB, faces and plates already blurred. https://data.mendeley.com/datasets/tp95cdvgm8/1
+- "PathCare: A Dataset for Road Fault Diagnosis", Abro et al.: 4 GoPro videos. https://data.mendeley.com/datasets/6p52w7d5xd/2
+- Not downloaded: the site has a browser check that scripts must not bypass. The owner needs to click download.
+
 ## 11. Website figures
 
-See §13 once written.
+Every figure is in `web/app/(site)/figures.ts` with its source, date and link. Used: Johannesburg road condition, SANRAL 18x repair cost, Vala Zonke 120,123 reports, 25 million estimate (labelled as an estimate), the R200 billion backlog given at the Vala Zonke launch, and 42,666 reports that could not be assigned.
+
+Two of your suggested figures were left out:
+
+- **750,000 km network length.** The IOL article states it with no source, and its own breakdown (SANRAL 21,403 km, provinces 204,830 km, municipalities 292,207 km) adds up to about 518,440 km.
+- **R220 billion provincial backlog.** The Freight News page loads without its article text, so the figure could not be confirmed.
