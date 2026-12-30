@@ -3,7 +3,7 @@ import { Loader2, Upload } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import type { Job, Lidar, Pothole, Survey } from "@/lib/api";
-import { api } from "@/lib/api";
+import { api, IN_BROWSER } from "@/lib/api";
 
 const LidarViewer = dynamic(() => import("./LidarViewer"), { ssr: false, loading: () => <div className="state"><Loader2 className="spin" size={28} /></div> });
 
@@ -50,7 +50,7 @@ export function LidarTab({ survey, lidar, job, pothole, onUpload, onChanged }: {
             <button className="btn" onClick={submit} disabled={!epsg}>Use this system</button>
           </div>
         )}
-        {!needsCrs && !survey.is_example && <div className="state-actions"><button className="btn" onClick={onUpload}><Upload size={18} />Choose another file</button></div>}
+        {!needsCrs && !survey.is_example && <div className="state-actions">{IN_BROWSER && <button className="btn primary" onClick={() => api(`/surveys/${survey.id}/lidar/retry`, { method: "POST" }).then(onChanged, (e) => setErr(e.message))}>Try again</button>}<button className="btn" onClick={onUpload}><Upload size={18} />Choose another file</button></div>}
         {err && <p role="alert">{err}</p>}
       </div></div>
     );

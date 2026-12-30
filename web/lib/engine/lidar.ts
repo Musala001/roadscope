@@ -24,7 +24,7 @@ export async function addScan(sid: string, file: File) {
   await db.writeFile(`${sid}/lidar/meta`, { id: crypto.randomUUID(), filename: file.name, status: "queued", error: null, epsg_override: null, aligned: null, alignment: null } satisfies Scan);
   await queueLidar(sid, "lidar");
 }
-export async function setCrs(sid: string, epsg: number) {
+export async function setCrs(sid: string, epsg: number | null) {
   await change(sid, { epsg_override: epsg, status: "queued", error: null });
   await queueLidar(sid, "lidar");
 }

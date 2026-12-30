@@ -132,7 +132,7 @@ export async function localApi(path: string, method = "GET", body: any = undefin
       if (c === "window") return windowOf(id, q.get("pothole_id"));
       return { lidar: lidarOut(await scanOf(id)), job: jobOut(await db.jobOf(id, true)), candidates: (await scanOf(id))?.candidates || [] };
     }
-    case "POST surveys/:id/lidar": await need(id); await setCrs(id, Number(body.get("epsg"))); return {};
+    case "POST surveys/:id/lidar": await need(id); await setCrs(id, c === "retry" ? (await scanOf(id))?.epsg_override ?? null : Number(body.get("epsg"))); return {};
     case "POST potholes/:id/lidar-link": await link((await db.get("potholes", id)) || no(404, "Pothole not found."), body.candidate_id); return holeOut((await db.get("potholes", id))!);
     case "POST jobs/:id/cancel": {
       const j = (await db.get("jobs", id)) || no(404, "Job not found.");
