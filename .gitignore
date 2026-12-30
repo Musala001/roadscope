@@ -26,3 +26,5 @@ web/models-parts/
 web/public/opencv.js
 web/public/ort/
 web/public/live/
+tests/visual/baseline/
+tests/visual/fixture-media/

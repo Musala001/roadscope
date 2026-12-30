@@ -230,3 +230,4 @@ The full run (training capped at 8 hours) was started on 29 Dec 2026.
 - Totals that were not measured (high severity, coverage) are left out of the header instead of shown as "—". Elsewhere "—" still means not measured.
 - PDF reports use black instead of lavender. Severity colours stay there, for print.
 - The source is published under AGPL-3.0 (`LICENSE`), because the site uses two AGPL-3.0 networks.
+- The old design pictures are not published (they contain Google Maps imagery), so `tests/visual` needs a private copy of `baseline/` and `fixture-media/` to run.

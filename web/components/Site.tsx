@@ -17,6 +17,6 @@ export function SiteHeader() {
 
 export function SiteFooter() {
   return usePathname() === "/" ? null : (
-    <footer className="foot"><Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></footer>
+    <footer className="foot"><Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><a href="https://github.com/Musala001/roadscope" target="_blank" rel="noopener noreferrer">Source</a></footer>
   );
 }
