@@ -73,7 +73,7 @@ export async function surveyPdf(s: Row, every: Hole[], shown: Hole[], line: [num
   const live = every.filter((p) => p.review_state !== "dismissed");
   let { d, y } = start(`Survey report / ${s.code}`, s.name, [s.area, [s.direction, s.road].filter(Boolean).join(" "), s.survey_date].filter(Boolean).join(" · "));
   const w = (R - L - 9) / 4;
-  [[String(live.length), "Potholes"], [String(live.filter((p) => grade(p) === "high").length), "High severity"], [s.coverage_m == null ? "—" : `${(s.coverage_m / 1000).toFixed(1)} km`, "Coverage"], [String(live.filter((p) => p.review_state === "reviewed").length), "Reviewed"]].forEach(([v, k], i) => {
+  [[String(live.length), "Potholes"], [live.some((p) => grade(p) !== "ungraded") ? String(live.filter((p) => grade(p) === "high").length) : "—", "High severity"], [s.coverage_m == null ? "—" : `${(s.coverage_m / 1000).toFixed(1)} km`, "Coverage"], [String(live.filter((p) => p.review_state === "reviewed").length), "Reviewed"]].forEach(([v, k], i) => {
     const x = L + i * (w + 3);
     d.setDrawColor(223, 227, 236).setLineWidth(0.3).roundedRect(x, y, w, 16, 2, 2, "S").setFont("helvetica", "bold").setFontSize(15).setTextColor(20, 26, 38).text(v, x + 3.5, y + 7.5).setFont("courier", "normal").setFontSize(7.5).setTextColor(0, 0, 0).text(k.toUpperCase(), x + 3.5, y + 13);
   });

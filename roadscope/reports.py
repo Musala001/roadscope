@@ -159,7 +159,7 @@ td{padding:6px 7px;border-bottom:1px solid #dfe3ec;vertical-align:top}
 <div class="muted">{{ subtitle }}</div>
 <div class="stats">
  <div class="stat"><b>{{ n_live }}</b><span class="mono">Potholes</span></div>
- <div class="stat"><b>{{ counts.high }}</b><span class="mono">High severity</span></div>
+ <div class="stat"><b>{{ counts.high if counts.high + counts.moderate + counts.low else '—' }}</b><span class="mono">High severity</span></div>
  <div class="stat"><b>{{ coverage }}</b><span class="mono">Coverage</span></div>
  <div class="stat"><b>{{ n_reviewed }}</b><span class="mono">Reviewed</span></div>
 </div>
