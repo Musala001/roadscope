@@ -2,7 +2,7 @@
 import { X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Survey } from "@/lib/api";
-import { api, uploadFile } from "@/lib/api";
+import { api, IN_BROWSER, uploadFile } from "@/lib/api";
 import { bytes } from "@/lib/format";
 
 export function Drawer({ title, onClose, children, foot }: { title: string; onClose: () => void; children: React.ReactNode; foot?: React.ReactNode }) {
@@ -84,11 +84,12 @@ export function LidarDialog({ survey, onClose, onDone }: { survey: Survey; onClo
   };
   return (
     <Drawer title="Add a point cloud" onClose={() => { abort.current?.abort(); onClose(); }}
-      foot={<><button className="btn" onClick={() => { abort.current?.abort(); onClose(); }}>Cancel</button><button className="btn primary" onClick={submit} disabled={!file || busy}>{busy ? "Uploading…" : "Upload and process"}</button></>}>
+      foot={<><button className="btn" onClick={() => { abort.current?.abort(); onClose(); }}>Cancel</button><button className="btn primary" onClick={submit} disabled={!file || busy}>{busy ? (IN_BROWSER ? "Opening…" : "Uploading…") : IN_BROWSER ? "Process scan" : "Upload and process"}</button></>}>
       <p>Any standard LAS or LAZ file of this road: vehicle-mounted, handheld or tripod scanner. RoadScope fits the road surface around each pothole and measures depth, area and volume from the points.</p>
       <FilePick accept=".las,.laz" file={file} setFile={setFile} label="Drop a LAS or LAZ file" hint="Point density of 1,500 points per m² or more, with noise under 5 mm, is needed for shallow (20 mm) potholes." />
-      {busy && file && <div><div className="progress"><i style={{ width: `${(sent / file.size) * 100}%` }} /></div><div className="hint" style={{ marginTop: 6 }}>{bytes(sent)} of {bytes(file.size)}</div></div>}
-      {err && <div className="banner error"><b>Upload failed.</b> {err}</div>}
+      {IN_BROWSER && <p className="hint">Up to 500 MB and 30 million points. The scan stays on this device. The first scan also downloads the measuring engine, about 55 MB.</p>}
+      {busy && file && !IN_BROWSER && <div><div className="progress"><i style={{ width: `${(sent / file.size) * 100}%` }} /></div><div className="hint" style={{ marginTop: 6 }}>{bytes(sent)} of {bytes(file.size)}</div></div>}
+      {err && <div className="banner error"><b>{IN_BROWSER ? "Could not add this scan." : "Upload failed."}</b> {err}</div>}
     </Drawer>
   );
 }

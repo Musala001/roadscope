@@ -18,12 +18,14 @@ const plain = (v: string) => v.replace(/[\u2212\u2011]/g, "-").replace(/[^\u0009
 export function csv(s: Row, ps: Hole[]): Blob {
   const iso = (t: number | null) => (t ? new Date(t * 1000).toISOString().slice(0, 19) + "+00:00" : "");
   const cell = (v: unknown) => { let x = String(v ?? ""); if (typeof v === "string" && /^[=+\-@\t]/.test(x)) x = `'${x}`; return /[",\r\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x; }; // a leading ' stops spreadsheets running typed text as a formula
+  const m = (p: Hole, k: "length_m" | "width_m" | "area_m2" | "max_depth_mm" | "volume_l") => p.measurement?.[k] ?? "";
   const head = "survey_code,survey_name,detection,video_time_s,station,latitude,longitude,location_source,grade,grade_basis,reviewer_grade,confidence,frames_seen,length_m,width_m,plan_area_m2,max_depth_mm,volume_l,measurement_source,review_status,reviewed_at_utc,dismissed_at_utc,model";
-  const rows = ps.map((p) => [s.code, s.name, p.code, p.t_best.toFixed(2), station(s, p), p.lat?.toFixed(6), p.lon?.toFixed(6), p.loc_source, p.severity, p.severity_basis, p.reviewer_severity, p.confidence.toFixed(3), p.hits, "", "", "", "", "", "", p.review_state, iso(p.reviewed_at), iso(p.dismissed_at), s.model_id]
+  const rows = ps.map((p) => [s.code, s.name, p.code, p.t_best.toFixed(2), station(s, p), p.lat?.toFixed(6), p.lon?.toFixed(6), p.loc_source, p.severity, p.severity_basis, p.reviewer_severity, p.confidence.toFixed(3), p.hits, m(p, "length_m"), m(p, "width_m"), m(p, "area_m2"), m(p, "max_depth_mm"), m(p, "volume_l"), p.measurement?.source_label ?? "", p.review_state, iso(p.reviewed_at), iso(p.dismissed_at), s.model_id]
     .map((v, i) => (i === 5 || i === 6 ? (v ?? "") : cell(v))).join(","));
   return new Blob(["\ufeff" + [head, ...rows].join("\r\n") + "\r\n"], { type: "text/csv" });
 }
 
+const size = (v: number | null | undefined, unit: string, n: number) => (v == null ? "—" : `${v.toFixed(n)} ${unit}`);
 const L = 14, R = 196;
 type Doc = jsPDF & { lastAutoTable?: { finalY: number } };
 function start(kind: string, title: string, sub: string): { d: Doc; y: number } {
@@ -82,7 +84,7 @@ export async function surveyPdf(s: Row, every: Hole[], shown: Hole[], line: [num
     ["Footage analysed", `${dur(s.analysed_s)} of ${dur(s.duration_s)}${(s.unusable_s || 0) >= 0.5 ? ` (${dur(s.unusable_s)} too dark or blurred, not analysed)` : ""}`], ["Location", s.track ? `${s.track.source.toUpperCase()} track` : "No GPS"]]);
   y = heading(d, y, "How these results were produced");
   y = table(d, y, [["Detection", `${MODEL_INFO.label}: ${MODEL_INFO.description}`], ["Model accuracy", "Not yet evaluated by RoadScope on South African test footage"], ["Counting", "Each pothole is tracked across sampled frames (4 per second) and counted once. The counting error has not been measured; a camera that turns away and back can count a pothole twice"],
-    ["Outlines", "Automatic, from colour and texture edges inside each detection box"], ["Measurements", "Depth and volume need an aligned LiDAR scan"], ["Sensitivity", s.sensitivity.toFixed(2)]]);
+    ["Outlines", "Automatic, from colour and texture edges inside each detection box"], ["Measurements", live.some((p) => p.measurement) ? "From aligned LiDAR returns, measured against a fitted road surface" : "Depth and volume need an aligned LiDAR scan"], ["Sensitivity", s.sensitivity.toFixed(2)]]);
   y = para(d, y + 1, "Every detection was found by an automated model and must be confirmed by a person before action. A pothole count of zero means the model found nothing it was confident about in the analysed footage, not that the road is free of potholes.");
   y = heading(d, y, "Map");
   if (line && line.length > 1) { y = route(d, y, line, live.filter((p) => p.lat != null)); y = para(d, y, `Route and positions from the uploaded ${s.track!.source.toUpperCase()} track. Drawn by RoadScope; not a basemap.`, 8); }
@@ -90,7 +92,7 @@ export async function surveyPdf(s: Row, every: Hole[], shown: Hole[], line: [num
   y = heading(d, y, "Detection register");
   if (!shown.length) y = para(d, y, "No potholes were counted in the analysed footage.");
   else {
-    y = table(d, y, shown.map((p) => [p.code, station(s, p), GRADE[grade(p)] + (p.reviewer_severity ? " (reviewer grade)" : ""), `${(p.confidence * 100).toFixed(1)}%`, "—", "—", REVIEW[p.review_state]]), ["Detection", "Station / time", "Severity", "Confidence", "Max depth", "Volume", "Review status"]);
+    y = table(d, y, shown.map((p) => [p.code, station(s, p), GRADE[grade(p)] + (p.reviewer_severity ? " (reviewer grade)" : ""), `${(p.confidence * 100).toFixed(1)}%`, size(p.measurement?.max_depth_mm, "mm", 0), size(p.measurement?.volume_l, "L", 1), REVIEW[p.review_state]]), ["Detection", "Station / time", "Severity", "Confidence", "Max depth", "Volume", "Review status"]);
     para(d, y, 'Max depth and volume need an aligned LiDAR scan. "—" means not measured.', 8);
     d.addPage(); y = 18;
     for (const p of shown) {
@@ -107,7 +109,7 @@ export async function surveyPdf(s: Row, every: Hole[], shown: Hole[], line: [num
         }
       }
       const end = table(d, top - 1, [["Severity", `${GRADE[grade(p)]} · ${p.reviewer_severity ? "Set by reviewer" : p.severity_basis || ""}`], ["Confidence", `${(p.confidence * 100).toFixed(1)}%`], ["Seen in", `${p.hits} sampled frames (${clock(p.t_first)}–${clock(p.t_last)})`],
-        ["Location", p.lat == null ? "No GPS" : `${p.lat.toFixed(5)}, ${p.lon!.toFixed(5)} (${p.loc_source.toUpperCase()})`], ["Outline", p.outline ? "Automatic" : "Not available: the automatic outline was not reliable for this frame"], ["Measured from", "Not measured (video only)"],
+        ["Location", p.lat == null ? "No GPS" : `${p.lat.toFixed(5)}, ${p.lon!.toFixed(5)} (${p.loc_source.toUpperCase()})`], ["Outline", p.outline ? "Automatic" : "Not available: the automatic outline was not reliable for this frame"], ...(p.measurement?.max_depth_mm != null ? [["Length × width", `${size(p.measurement.length_m, "m", 2)} × ${size(p.measurement.width_m, "m", 2)}`], ["Depth / area / volume", [size(p.measurement.max_depth_mm, "mm", 0), size(p.measurement.area_m2, "m²", 2), size(p.measurement.volume_l, "L", 1)].join(" / ")]] : []), ["Measured from", p.measurement?.source_label || "Not measured (video only)"],
         ["Review", REVIEW[p.review_state] + (p.reviewed_at || p.dismissed_at ? ` · ${stamp((p.dismissed_at || p.reviewed_at)!)}` : "")]], undefined, L + 84, R - L - 84);
       y = Math.max(top + ih, end) + 7;
     }
@@ -115,12 +117,13 @@ export async function surveyPdf(s: Row, every: Hole[], shown: Hole[], line: [num
   return finishPages(d, `${MODEL_INFO.credit} People and vehicles the privacy model found are blurred in all images.`);
 }
 
-export async function comparePdf(a: Side, b: Side): Promise<Blob> {
+export async function comparePdf(a: Side, b: Side, k: { rate: number | null; currency: string }): Promise<Blob> {
   let { d, y } = start("Compare", "Road network comparison", `${a.survey.code} ${a.survey.name} compared with ${b.survey.code} ${b.survey.name}`);
   const row = (k: string, x: number | null, z: number | null, unit: string, n: number) => [k, x == null ? "—" : x.toFixed(n) + unit, z == null ? "—" : z.toFixed(n) + unit, x == null || z == null ? "—" : `${x - z >= 0 ? "+" : ""}${(x - z).toFixed(n)}${unit}`], m = a.metrics, o = b.metrics;
   y = heading(d, y, "Network breakdown");
-  y = table(d, y, [row("Surveyed length", m.length_km, o.length_km, " km", 1), row("Detected potholes", m.potholes, o.potholes, "", 0), row("Total pothole volume", null, null, " L", 0), row("Pothole volume per km", null, null, " L/km", 1)], ["Metric", `A · ${plain(a.survey.name)}`, `B · ${plain(b.survey.name)}`, "Difference (A - B)"]);
+  y = table(d, y, [row("Surveyed length", m.length_km, o.length_km, " km", 1), row("Detected potholes", m.potholes, o.potholes, "", 0), row("Total pothole volume", m.volume_l, o.volume_l, " L", 0), row("Pothole volume per km", m.volume_per_km, o.volume_per_km, " L/km", 1)], ["Metric", `A · ${plain(a.survey.name)}`, `B · ${plain(b.survey.name)}`, "Difference (A - B)"]);
   y = heading(d, y, "Estimated repair cost");
-  para(d, y, "Awaiting LiDAR: repair cost needs measured pothole volume for every pothole on both sides.");
+  const cost = (v: number) => `${v.toFixed(0)} L × ${k.currency} ${k.rate}/L = ${k.currency} ${Math.round(v * k.rate!).toLocaleString("en-US")}.`;
+  para(d, y, m.volume_l == null || o.volume_l == null ? "Awaiting LiDAR: repair cost needs measured pothole volume for every pothole on both sides." : !k.rate ? "No unit rate entered, so no cost is shown." : `A: ${cost(m.volume_l)} B: ${cost(o.volume_l)}`);
   return finishPages(d, MODEL_INFO.credit);
 }

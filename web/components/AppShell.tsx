@@ -1,9 +1,9 @@
 "use client";
-import { Download } from "lucide-react";
+import { FileText } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { api, IN_BROWSER, saveReport } from "@/lib/api";
+import { api, IN_BROWSER } from "@/lib/api";
 
 type ExportTarget = { kind: "pdf" | "compare_pdf"; surveyId?: string; label: string } | null;
 interface ShellCtx { setExport: (t: ExportTarget) => void; engineOnline: boolean | null; notify: (msg: string, error?: boolean) => void }
@@ -17,14 +17,12 @@ const NAV = [
   { href: "/app/reports", label: "Reports" },
 ];
 
-export async function downloadReport(kind: string, surveyId?: string, includeDismissed = false) {
-  const r = await api<{ id: string; title: string }>("/reports", { method: "POST", json: { kind, survey_id: surveyId, include_dismissed: includeDismissed } });
-  await saveReport(r.id);
-  return r;
-}
+export const makeReport = (kind: string, surveyId?: string, includeDismissed = false, auto = false) =>
+  api<{ id: string }>("/reports", { method: "POST", json: { kind, survey_id: surveyId, include_dismissed: includeDismissed, auto } });
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const router = useRouter();
   const [target, setTarget] = useState<ExportTarget>(null);
   const [online, setOnline] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
@@ -57,8 +55,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (!target) return;
     setBusy(true);
     try {
-      await downloadReport(target.kind, target.surveyId);
-      notify("Report ready. It is also listed under Reports.");
+      const r = await makeReport(target.kind, target.surveyId, false, target.kind === "pdf"); // a survey has one report of its own, always up to date
+      router.push(`/app/reports/${r.id}`);
     } catch (e) {
       notify((e as Error).message, true);
     } finally {
@@ -88,8 +86,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
-          <button className="btn export" aria-label="Export report" onClick={doExport} disabled={!target || busy} title={target ? target.label : "Open a processed survey or a comparison to export a report"}>
-            <Download size={18} className={busy ? "blink" : undefined} /><span className="txt">{busy ? "Preparing…" : "Export report"}</span>
+          <button className="btn export" aria-label="Open report" onClick={doExport} disabled={!target || busy} title={target ? target.label : "Open a processed survey or a comparison to see its report"}>
+            <FileText size={18} className={busy ? "blink" : undefined} /><span className="txt">{busy ? "Preparing…" : "Report"}</span>
           </button>
         </div>
       </header>

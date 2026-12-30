@@ -128,7 +128,9 @@ CREATE TABLE IF NOT EXISTS reports (
   title TEXT NOT NULL,
   path TEXT NOT NULL,
   size INTEGER NOT NULL DEFAULT 0,
-  created_at REAL NOT NULL
+  created_at REAL NOT NULL,
+  auto INTEGER NOT NULL DEFAULT 0,
+  signature TEXT
 );
 CREATE TABLE IF NOT EXISTS lidar_candidates (
   id TEXT PRIMARY KEY,
@@ -160,6 +162,11 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 def init(conn: sqlite3.Connection | None = None) -> None:
     conn = conn or get()
     conn.executescript(SCHEMA)
+    if "auto" not in {r["name"] for r in conn.execute("PRAGMA table_info(reports)")}:  # databases from before automatic reports
+        conn.execute("ALTER TABLE reports ADD COLUMN auto INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE reports ADD COLUMN signature TEXT")
+        conn.execute("INSERT INTO reports (id, workspace_id, survey_id, kind, title, path, created_at, auto) SELECT lower(hex(randomblob(16))), workspace_id,"
+                     " id, 'pdf', code || ' · ' || name || ' · PDF', '', updated_at, 1 FROM surveys WHERE status='ready' AND is_example=0")
 
 
 def get() -> sqlite3.Connection:

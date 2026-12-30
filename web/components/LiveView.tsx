@@ -1,10 +1,34 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { Volume2, VolumeX } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import type { Live } from "@/lib/engine/process";
+
+type Player = HTMLVideoElement & { mozHasAudio?: boolean; webkitAudioDecodedByteCount?: number; audioTracks?: { length: number } };
+const audible = (v: Player) => !!(v.mozHasAudio || v.webkitAudioDecodedByteCount || v.audioTracks?.length);
 
 /** The playing video with the potholes being followed drawn on it. People and vehicles are covered before anything is shown. */
 export function LiveView({ id }: { id: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const player = useRef<Player | null>(null);
+  const [sound, setSound] = useState<boolean | null>(null); // null: this video has none
+  // The road's own sound plays while this screen is open. Browsers allow it only once the visitor has tapped something.
+  useEffect(() => {
+    let live: Map<string, Live> | null = null;
+    import("@/lib/engine/process").then((m) => { live = m.live; });
+    const t = setInterval(() => {
+      const v = live?.get(id)?.picture as Player | undefined;
+      if (!v || player.current === v || !audible(v)) return;
+      player.current = v;
+      if (localStorage.getItem("sound") !== "off" && navigator.userActivation?.hasBeenActive) v.muted = false;
+      setSound(!v.muted);
+    }, 400);
+    return () => { clearInterval(t); if (player.current) player.current.muted = true; player.current = null; };
+  }, [id]);
+  const toggle = () => {
+    const v = player.current;
+    if (!v) return;
+    v.muted = !v.muted; setSound(!v.muted); localStorage.setItem("sound", v.muted ? "off" : "on");
+  };
   useEffect(() => {
     const c = ref.current!, g = c.getContext("2d")!, dots = document.createElement("canvas"), k = dots.getContext("2d")!;
     let raf = 0, off = false, was = -1, live: Map<string, Live> | null = null;
@@ -50,5 +74,10 @@ export function LiveView({ id }: { id: string }) {
     draw();
     return () => { off = true; cancelAnimationFrame(raf); };
   }, [id]);
-  return <canvas ref={ref} className="live" aria-label="The video being analysed, with potholes marked" role="img" />;
+  return (
+    <>
+      <canvas ref={ref} className="live" aria-label="The video being analysed, with potholes marked" role="img" />
+      {sound != null && <button className="sound" onClick={toggle} aria-label={sound ? "Turn sound off" : "Turn sound on"}>{sound ? <Volume2 size={22} /> : <VolumeX size={22} />}</button>}
+    </>
+  );
 }

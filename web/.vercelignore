@@ -8,3 +8,5 @@ tsconfig.tsbuildinfo
 public/ort
 public/live
 public/opencv.js
+public/py
+public/pdf-fonts

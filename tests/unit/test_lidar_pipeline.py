@@ -128,3 +128,50 @@ def test_sparse_scan_reports_no_depth(tmp_path):
         m = c.get(f"/api/potholes/{ids[0]}").json()["measurement"]
         if m is not None:  # measured but below the density floor: no depth is reported
             assert m["quality"] == "insufficient" and m["max_depth_mm"] is None
+
+
+def test_dismissed_marking_is_gone_everywhere_and_a_new_track_pairs_again(tmp_path):
+    import json
+    holes = [(5.0, 3.5, 0.050, 0.30), (7.2, 3.0, 0.030, 0.25)]
+    las = tmp_path / "road.laz"
+    x0, y0 = make_las(las, holes)
+    with TestClient(app) as c:
+        sid, _, ids = _setup_survey(c, [(x0 + hx, y0 + hy) for hx, hy, _, _ in holes])
+        db.get().execute("UPDATE potholes SET others_in_frame=? WHERE id=?", (json.dumps([{"code": "PH-002", "box": [0, 0, 1, 1], "outline": None}]), ids[0]))
+        _run_lidar(c, sid, las)
+        window = lambda: json.loads(c.get(f"/api/surveys/{sid}/lidar/window?pothole_id={ids[0]}").headers["X-Window"])
+        assert {k["linked_to"] for k in window()["candidates"]} == {"PH-001", "PH-002"}
+        c.patch(f"/api/potholes/{ids[1]}", json={"review_state": "dismissed"})
+        assert {k["linked_to"] for k in window()["candidates"]} == {"PH-001"} and len(window()["all_candidates"]) == 1
+        assert c.get(f"/api/potholes/{ids[0]}").json()["others_in_frame"] == []
+        assert c.get(f"/api/surveys/{sid}/potholes").json()["items"][0]["others_in_frame"] == []
+        c.patch(f"/api/potholes/{ids[1]}", json={"review_state": "pending"})
+        assert len(window()["candidates"]) == 2 and len(c.get(f"/api/potholes/{ids[0]}").json()["others_in_frame"]) == 1
+        # a hand-made link survives pairing again; a wrong position no longer pairs
+        cid = c.get(f"/api/potholes/{ids[1]}").json()["measurement"]["candidate_id"]
+        c.post(f"/api/potholes/{ids[1]}/lidar-link", json={"candidate_id": cid})
+        db.get().execute("UPDATE potholes SET lat=lat+1 WHERE survey_id=?", (sid,))
+        from roadscope.lidar import align
+        align.realign(sid)
+        assert c.get(f"/api/potholes/{ids[0]}").json()["measurement"] is None
+        assert c.get(f"/api/potholes/{ids[1]}").json()["measurement"]["link"] == "manual"
+
+
+def test_every_survey_gets_one_report_that_follows_its_review(tmp_path, monkeypatch):
+    from roadscope import reports
+    made = []
+    monkeypatch.setattr(reports, "_pdf", lambda html, out: (made.append(html), out.write_bytes(b"%PDF-" + b"x" * 2000)))
+    with TestClient(app) as c:
+        sid, _, ids = _setup_survey(c, [(620_005.0, 7_150_003.0)])
+        worker.after_video(sid); worker.after_video(sid)
+        (r,) = c.get("/api/reports").json()
+        assert r["auto"] == 1 and r["survey_id"] == sid
+        assert c.post("/api/reports", json={"kind": "pdf", "survey_id": sid, "auto": True}).json()["id"] == r["id"]
+        for _ in range(2):
+            assert c.get(f"/api/reports/{r['id']}/download").content[:5] == b"%PDF-"
+        assert len(made) == 1  # unchanged: the same file
+        c.patch(f"/api/potholes/{ids[0]}", json={"review_state": "dismissed"})
+        c.get(f"/api/reports/{r['id']}/download")
+        assert len(made) == 2 and len(c.get("/api/reports").json()) == 1
+        c.delete(f"/api/surveys/{sid}")
+        assert c.get("/api/reports").json() == []

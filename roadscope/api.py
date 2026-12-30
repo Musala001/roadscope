@@ -300,8 +300,13 @@ def delete_survey(survey_id: str, ws: str = Depends(ws_of)):
         c.execute("UPDATE jobs SET cancel_requested=1 WHERE survey_id=? AND state IN ('queued','running')", (survey_id,))
         for t in ("potholes", "assets", "lidar_candidates"):
             c.execute(f"DELETE FROM {t} WHERE survey_id=?", (survey_id,))
+        files = [x["path"] for x in c.execute("SELECT path FROM reports WHERE survey_id=? AND auto=1", (survey_id,))]
+        c.execute("DELETE FROM reports WHERE survey_id=? AND auto=1", (survey_id,))
         c.execute("DELETE FROM jobs WHERE survey_id=? AND state NOT IN ('running')", (survey_id,))
         c.execute("DELETE FROM surveys WHERE id=?", (survey_id,))
+    for f in files:
+        if f:
+            Path(f).unlink(missing_ok=True)
     storage.remove_tree(storage.survey_dir(s["workspace_id"], survey_id))
     return {"deleted": survey_id}
 
@@ -471,7 +476,8 @@ def list_potholes(survey_id: str, ws: str = Depends(ws_of), severity: str = "all
     if s["status"] != "ready":
         return {"items": [], "total": 0, "page": 1, "pages": 0, "all_codes": []}
     rs = db.rows(db.get().execute("SELECT * FROM potholes WHERE survey_id=? ORDER BY seq", (survey_id,)).fetchall())
-    items = [pothole_out(p) for p in rs]
+    gone = {p["code"] for p in rs if p["review_state"] == "dismissed"}
+    items = [without(pothole_out(p), gone) for p in rs]
     if severity == "dismissed":
         items = [p for p in items if p["review_state"] == "dismissed"]
     else:
@@ -487,9 +493,16 @@ def list_potholes(survey_id: str, ws: str = Depends(ws_of), severity: str = "all
                      "lat": p["lat"], "lon": p["lon"], "t_best": p["t_best"]} for p in items]}
 
 
+def without(p: dict, gone: set[str]) -> dict:
+    """A dismissed pothole's marking goes from every picture it was drawn in."""
+    p["others_in_frame"] = [o for o in p["others_in_frame"] or [] if o["code"] not in gone]
+    return p
+
+
 @app.get("/api/potholes/{pothole_id}")
 def read_pothole(pothole_id: str, ws: str = Depends(ws_of)):
-    return pothole_out(get_pothole(ws, pothole_id))
+    p = pothole_out(get_pothole(ws, pothole_id))
+    return without(p, {r["code"] for r in db.get().execute("SELECT code FROM potholes WHERE survey_id=? AND review_state='dismissed'", (p["survey_id"],))})
 
 
 @app.patch("/api/potholes/{pothole_id}")
@@ -545,6 +558,8 @@ async def upload_track(survey_id: str, file: UploadFile = File(...), offset_s: f
         locations.save_track(get_survey(ws, survey_id), file.filename or "track", data)
     except (ValueError, Exception) as e:  # parse errors are user errors
         raise HTTPException(422, f"Could not read this track: {e}")
+    from .lidar import align
+    align.realign(survey_id)
     return survey_out(get_survey(ws, survey_id), True)
 
 
@@ -621,11 +636,12 @@ class ReportIn(BaseModel):
     kind: str = Field(pattern="^(pdf|csv|compare_pdf)$")
     survey_id: str | None = None
     include_dismissed: bool = False
+    auto: bool = False  # the survey's own report, instead of a new copy
 
 
 @app.get("/api/reports")
 def list_reports(ws: str = Depends(ws_of)):
-    return db.rows(db.get().execute("SELECT id, survey_id, kind, title, size, created_at FROM reports WHERE workspace_id=?"
+    return db.rows(db.get().execute("SELECT id, survey_id, kind, title, size, created_at, auto FROM reports WHERE workspace_id=?"
                                     " ORDER BY created_at DESC", (ws,)).fetchall())
 
 
@@ -638,6 +654,8 @@ def create_report(body: ReportIn, ws: str = Depends(ws_of)):
         s = get_survey(ws, body.survey_id)
         if s["status"] != "ready":
             raise HTTPException(409, "Reports can be made once processing has finished successfully.")
+        if body.auto and not s["is_example"]:
+            return reports.ensure_auto(s)
         try:
             r = reports.survey_report(ws, s, body.kind, body.include_dismissed)
         except reports.ReportError as e:
@@ -653,12 +671,24 @@ def create_report(body: ReportIn, ws: str = Depends(ws_of)):
     return r
 
 
+@app.get("/api/reports/{report_id}")
+def read_report(report_id: str, ws: str = Depends(ws_of)):
+    r = db.row(db.get().execute("SELECT id, survey_id, kind, title, size, created_at, auto, workspace_id FROM reports WHERE id=?", (report_id,)).fetchone())
+    if not r or r.pop("workspace_id") != ws:
+        raise HTTPException(404, "Report not found.")
+    return r
+
+
 @app.get("/api/reports/{report_id}/download")
 def download_report(report_id: str, ws: str = Depends(ws_of)):
     r = db.row(db.get().execute("SELECT * FROM reports WHERE id=?", (report_id,)).fetchone())
     if not r or r["workspace_id"] != ws:
         raise HTTPException(404, "Report not found.")
-    p = Path(r["path"])
+    from . import reports
+    try:
+        p = reports.current_file(r)
+    except reports.ReportError as e:
+        raise HTTPException(409, str(e))
     if not p.exists():
         raise HTTPException(410, "This report file is no longer stored.")
     media = "application/pdf" if p.suffix == ".pdf" else "text/csv"
@@ -670,7 +700,8 @@ def delete_report(report_id: str, ws: str = Depends(ws_of)):
     r = db.row(db.get().execute("SELECT * FROM reports WHERE id=?", (report_id,)).fetchone())
     if not r or r["workspace_id"] != ws:
         raise HTTPException(404, "Report not found.")
-    Path(r["path"]).unlink(missing_ok=True)
+    if r["path"]:
+        Path(r["path"]).unlink(missing_ok=True)
     db.get().execute("DELETE FROM reports WHERE id=?", (report_id,))
     return {"deleted": report_id}
 

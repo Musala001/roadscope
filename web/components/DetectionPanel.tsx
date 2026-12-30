@@ -144,7 +144,7 @@ export function DetectionPanel({ survey, p, onReview, onGrade, onUploadLidar, bu
           <div className="review-actions">
             {p.review_state === "dismissed"
               ? <button className="btn" onClick={() => onReview("pending")} disabled={busy}><RotateCcw size={18} />Restore</button>
-              : <button className="btn" onClick={() => onReview("dismissed")} disabled={busy} title="Not a pothole: remove it from counts and reports">Dismiss</button>}
+              : <button className="btn" onClick={() => onReview("dismissed")} disabled={busy} title="Remove it from the picture, the scan, the map, the totals and the report">Not a pothole</button>}
             {p.review_state === "reviewed"
               ? <button className="btn" onClick={() => onReview("pending")} disabled={busy}><RotateCcw size={18} />Undo</button>
               : p.review_state !== "dismissed" && <button className="btn primary" onClick={() => onReview("reviewed")} disabled={busy}><Check size={20} />Mark as reviewed</button>}

@@ -27,7 +27,7 @@ export default function Terms() {
 
         <h2>Third-party components</h2>
         <p>RoadScope’s own code is open source under AGPL-3.0: <a href="https://github.com/Musala001/roadscope" target="_blank" rel="noopener noreferrer">get the source</a>.</p>
-        <p>RoadScope uses open-source models and software under their own licences, including YOLO26 by Ultralytics (AGPL-3.0), the YOLO26 pothole model from <a href="https://github.com/sushant758/Pothole-Detection-Project">Pothole-Detection-Project</a> by sushant758 (AGPL-3.0), RF-DETR by Roboflow (Apache-2.0), OpenCV (Apache-2.0) and ONNX Runtime (MIT). Maps are provided by Google under Google’s terms.</p>
+        <p>RoadScope uses open-source models and software under their own licences, including YOLO26 by Ultralytics (AGPL-3.0), the YOLO26 pothole model from <a href="https://github.com/sushant758/Pothole-Detection-Project">Pothole-Detection-Project</a> by sushant758 (AGPL-3.0), RF-DETR by Roboflow (Apache-2.0), OpenCV (Apache-2.0), ONNX Runtime (MIT), Pyodide (MPL-2.0), laz-perf (Apache-2.0), laspy (BSD), PROJ (MIT) and pdf.js (Apache-2.0). Maps are provided by Google under Google’s terms.</p>
       </div>
     </section>
   );

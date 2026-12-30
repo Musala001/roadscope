@@ -1,5 +1,6 @@
 // The browser side of reading a video: open it, play it, take frames from it, and talk to the worker that analyses them.
 import type { Region } from "./nets.ts";
+import type { Hear, Matched, ScanAnswer, Scanned } from "./scan.ts";
 import type { Box } from "./tracking.ts";
 export interface Look { q: string | null; m: number[] | null; dets: number[][]; regions: Region[] | null; small: Blob | null; full: Blob | null }
 export interface Eyes {
@@ -14,7 +15,8 @@ export interface Source {
   play(from: number, onPicture: (t: number) => void, stop: AbortSignal): Promise<void>;
   frame(): Promise<unknown>; close(): void;
 }
-export interface Media { open(b: Blob): Promise<Source>; eyes(): Eyes }
+export interface Scanner { scan(blob: Blob, epsg: number | null, hear: Hear): Promise<ScanAnswer>; match(holes: unknown[], scan: Pick<Scanned, "wkt" | "candidates" | "density_per_m2" | "noise_mm">): Promise<Matched>; close(): void }
+export interface Media { open(b: Blob): Promise<Source>; eyes(): Eyes; scanner(stop: AbortSignal): Scanner }
 
 const MAX_SIDE = 1920;
 let worker: Worker | null = null, next = 1;
@@ -34,8 +36,26 @@ const eyes: Eyes = {
   cover: (blob, regions) => call("cover", { blob, regions }),
 };
 
+/** One worker per scan, closed afterwards: Python never gives memory back on its own. */
+function scanner(stop: AbortSignal): Scanner {
+  const w = new Worker(new URL("./lidar.worker.ts", import.meta.url), { type: "module" }), close = () => w.terminate();
+  const ask = <T>(op: string, args: unknown, hear?: Hear) => new Promise<T>((ok, no) => {
+    const saves: Promise<void>[] = [];
+    stop.addEventListener("abort", () => { close(); no(new Error("Cancelled")); }, { once: true });
+    w.onerror = () => no(new Error("The point cloud engine stopped unexpectedly. The scan may be too large for this device."));
+    w.onmessage = ({ data: d }) => {
+      if (d.say) hear?.say(d.say[0], d.say[1]);
+      else if (d.tile) { const s = Promise.resolve(hear?.tile(d.tile, d.data)); s.catch(() => {}); saves.push(s); }
+      else if (d.error) no(new Error(d.error));
+      else Promise.all(saves).then(() => ok(d.value), no);
+    };
+    w.postMessage({ op, args });
+  });
+  return { scan: (blob, epsg, hear) => ask("scan", { blob, epsg }, hear), match: (holes, scan) => ask("match", { holes, scan }), close };
+}
+
 export const browserMedia: Media = {
-  eyes: () => eyes,
+  eyes: () => eyes, scanner,
   async open(blob) {
     const v = document.createElement("video"), url = URL.createObjectURL(blob);
     v.muted = true; v.playsInline = true; v.preload = "auto"; v.src = url;

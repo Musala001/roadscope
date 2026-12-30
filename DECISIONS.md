@@ -169,7 +169,7 @@ The owner asked for free hosting only, built the way the rAIL app works. The loc
 - **Frames are sent to the functions before blurring**, because the blur model runs there. The privacy page says so.
 - Limits: 500 MB, 5 minutes and 10 surveys per browser. Vercel's free plan has a monthly processing allowance; when it runs out, processing fails with a clear message and nothing is charged.
 - The tab must stay open. If it is closed, analysis resumes from stored detections on the next visit.
-- Not on the website: LiDAR, the Example survey and the contact form.
+- Not on the website: the Example survey and the contact form. LiDAR was added later (section 17).
 - The website is deployed from the owner's computer (`vercel deploy --prod` in `web/`), because our own export of the blur model is uploaded in parts (`node scripts/prepare-models.mjs --split`) and is not in git.
 
 ## 13. Kaggle test run (29 Dec 2026)
@@ -231,3 +231,16 @@ The full run (training capped at 8 hours) was started on 29 Dec 2026.
 - PDF reports use black instead of lavender. Severity colours stay there, for print.
 - The source is published under AGPL-3.0 (`LICENSE`), because the site uses two AGPL-3.0 networks.
 - The old design pictures are not published (they contain Google Maps imagery), so `tests/visual` needs a private copy of `baseline/` and `fixture-media/` to run.
+
+## 17. LiDAR on the website, automatic reports, sound (30 Dec 2026)
+
+- **LiDAR runs in the visitor's browser**, with the same Python as the local app: `roadscope/lidar/core.py` and `surface.py`, run by Pyodide 0.27.7 (MPL-2.0). LAZ is unpacked by laz-perf (Apache-2.0). It was missing before because the website has no Python server, and Vercel's functions are too small for scans. Nothing is uploaded.
+- The engine (about 55 MB) is fetched the first time a scan is added, not before. `scripts/prepare-models.mjs` collects it from jsDelivr and PyPI and checks every file against its published checksum. Pyodide stays at 0.27: later versions have no pyproj.
+- Limits there: 500 MB and 30 million points. The scan's points are kept on the device in 10 m squares; the original file is not.
+- `web/tests/lidar.test.mjs` compares the browser with the server on two synthetic scans and one real one (612,373 points): the same depressions, and depth within 0.5 mm.
+- A new GPS track or a new count pairs the potholes with the stored scan again (before, the local app dropped the measurements). Links made by hand are kept, except on a local re-count.
+- **Every analysed video has one report**, listed under Reports as soon as it finishes. The file is written when it is opened, and again only if the review changed, so it is never out of date. Deleting the survey deletes it. Reports made by hand stay fixed copies.
+- Reports open in the app (pdf.js, Apache-2.0), because phones often can't show a PDF inside a page. The header button opens the report; Download is on that page.
+- **"Not a pothole"** (was "Dismiss") also removes the marking from other potholes' pictures and from the 3D scan. The map, list, totals and report already followed. The Dismissed filter can restore it.
+- **Sound:** on the website the video plays with its own sound while its analysis is on screen, with a button to turn it off. The local app shows pictures from the engine, not the playing video, so it has none.
+- Deploy with `npm run ship` in `web/`: it also copies the current LiDAR code into the upload.

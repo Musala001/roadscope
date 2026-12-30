@@ -3,7 +3,7 @@ import { Loader2, Upload } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import type { Job, Lidar, Pothole, Survey } from "@/lib/api";
-import { api, IN_BROWSER } from "@/lib/api";
+import { api } from "@/lib/api";
 
 const LidarViewer = dynamic(() => import("./LidarViewer"), { ssr: false, loading: () => <div className="state"><Loader2 className="spin" size={28} /></div> });
 
@@ -13,21 +13,13 @@ export function LidarTab({ survey, lidar, job, pothole, onUpload, onChanged }: {
   const [epsg, setEpsg] = useState("");
   const [err, setErr] = useState<string | null>(null);
   const running = job && (job.state === "queued" || job.state === "running");
-  if (IN_BROWSER) {
-    return (
-      <div className="state"><div className="state-box">
-        <h3>Point clouds aren’t available on this website yet</h3>
-        <p>Depth, area and volume need a LAS or LAZ scan and a larger processing engine. Until then these measurements stay “—”.</p>
-      </div></div>
-    );
-  }
   if (!lidar) {
     return (
       <div className="state"><div className="state-box">
         <h3>No point cloud for this survey</h3>
         <p>Add a LAS or LAZ scan of this road to measure each pothole’s length, width, depth, area and volume against the surrounding road surface. Any standard scanner works: vehicle-mounted, handheld or tripod.</p>
-        {!survey.is_example && <div className="state-actions"><button className="btn" onClick={onUpload}><Upload size={18} />Upload LAS / LAZ</button></div>}
-        <p className="hint">The file needs a coordinate reference system, or you can choose one after upload. Video detections are matched to the scan by location, so the survey needs a GPS track for automatic alignment.</p>
+        {!survey.is_example && <div className="state-actions"><button className="btn" onClick={onUpload}><Upload size={18} />Add LAS / LAZ</button></div>}
+        <p className="hint">The file needs a coordinate reference system, or you can choose one afterwards. Video detections are matched to the scan by location, so the survey needs a GPS track for automatic alignment.</p>
       </div></div>
     );
   }
@@ -58,10 +50,10 @@ export function LidarTab({ survey, lidar, job, pothole, onUpload, onChanged }: {
             <button className="btn" onClick={submit} disabled={!epsg}>Use this system</button>
           </div>
         )}
-        {!needsCrs && !survey.is_example && <div className="state-actions"><button className="btn" onClick={onUpload}><Upload size={18} />Upload another file</button></div>}
+        {!needsCrs && !survey.is_example && <div className="state-actions"><button className="btn" onClick={onUpload}><Upload size={18} />Choose another file</button></div>}
         {err && <p role="alert">{err}</p>}
       </div></div>
     );
   }
-  return <LidarViewer survey={survey} lidar={lidar} pothole={pothole} />;
+  return <LidarViewer survey={survey} lidar={lidar} pothole={pothole} onChanged={onChanged} />;
 }

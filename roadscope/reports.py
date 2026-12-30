@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import csv
 import datetime as dt
+import hashlib
 import html
 import io
 import json
@@ -71,11 +72,46 @@ def _potholes(survey_id: str, include_dismissed: bool) -> list[dict]:
     return ps if include_dismissed else [p for p in ps if p["review_state"] != "dismissed"]
 
 
+FIELDS = "id, survey_id, kind, title, size, created_at, auto"
+
+
 def _save(ws: str, survey_id: str | None, kind: str, title: str, path: Path) -> dict:
     rid = db.new_id()
     db.get().execute("INSERT INTO reports (id, workspace_id, survey_id, kind, title, path, size, created_at) VALUES (?,?,?,?,?,?,?,?)",
                      (rid, ws, survey_id, kind, title, str(path), path.stat().st_size, db.now()))
-    return db.row(db.get().execute("SELECT id, survey_id, kind, title, size, created_at FROM reports WHERE id=?", (rid,)).fetchone())
+    return db.row(db.get().execute(f"SELECT {FIELDS} FROM reports WHERE id=?", (rid,)).fetchone())
+
+
+def ensure_auto(s: dict) -> dict:
+    """Every analysed video has one report of its own. The file is made when it is opened, so it always matches the latest review."""
+    conn = db.get()
+    q = f"SELECT {FIELDS} FROM reports WHERE survey_id=? AND auto=1"
+    if not conn.execute(q, (s["id"],)).fetchone():
+        conn.execute("INSERT INTO reports (id, workspace_id, survey_id, kind, title, path, created_at, auto) VALUES (?,?,?,'pdf',?,'',?,1)",
+                     (db.new_id(), s["workspace_id"], s["id"], f"{s['code']} · {s['name']} · PDF", db.now()))
+    return db.row(conn.execute(q, (s["id"],)).fetchone())
+
+
+def current_file(r: dict) -> Path:
+    """The report's file; an automatic one is made again if anything in its survey has changed since."""
+    p = Path(r["path"]) if r["path"] else None
+    if not r["auto"]:
+        return p
+    s = db.row(db.get().execute("SELECT * FROM surveys WHERE id=?", (r["survey_id"],)).fetchone())
+    if not s or s["status"] != "ready":
+        raise ReportError("This survey is being processed. Its report is ready as soon as that finishes.")
+    seen = [{k: v for k, v in s.items() if k != "updated_at"}, _potholes(s["id"], True), locations.route(s)]
+    sig = hashlib.sha256(json.dumps(seen, sort_keys=True, default=str).encode()).hexdigest()
+    if p and p.exists() and r["signature"] == sig:
+        return p
+    made = survey_report(r["workspace_id"], s, "pdf", False)
+    conn = db.get()
+    new = conn.execute("SELECT path, size FROM reports WHERE id=?", (made["id"],)).fetchone()
+    conn.execute("DELETE FROM reports WHERE id=?", (made["id"],))
+    conn.execute("UPDATE reports SET path=?, size=?, signature=? WHERE id=?", (new["path"], new["size"], sig, r["id"]))
+    if p and p != Path(new["path"]):
+        p.unlink(missing_ok=True)
+    return Path(new["path"])
 
 
 def csv_bytes(s: dict, include_dismissed: bool) -> bytes:

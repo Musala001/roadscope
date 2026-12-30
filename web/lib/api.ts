@@ -55,12 +55,33 @@ async function engine() {
 }
 const asApiError = (e: unknown) => new ApiError((e as { status?: number }).status || 0, (e as Error)?.message || "Something went wrong in this browser.");
 
-/** Save a finished report to the user's downloads. */
-export async function saveReport(id: string) {
+export interface Report { id: string; survey_id: string | null; kind: string; title: string; size: number; created_at: number; auto?: boolean | number }
+/** A report's file, to show or to save. */
+export async function reportBlob(id: string): Promise<{ blob: Blob; filename: string }> {
+  if (IN_BROWSER) return api(`/reports/${id}/download`);
+  const r = await api<Response>(`/reports/${id}/download`);
+  return { blob: await r.blob(), filename: /filename="?([^";]+)/.exec(r.headers.get("content-disposition") || "")?.[1] || "report" };
+}
+export function saveBlob({ blob, filename }: { blob: Blob; filename: string }) {
   const a = document.createElement("a");
-  a.href = `/api/reports/${id}/download`; a.download = "";
-  if (IN_BROWSER) { const r = await api<{ blob: Blob; filename: string }>(`/reports/${id}/download`); a.href = URL.createObjectURL(r.blob); a.download = r.filename; setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  a.href = URL.createObjectURL(blob); a.download = filename;
   document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+export const saveReport = async (id: string) => saveBlob(await reportBlob(id));
+
+export interface LidarWindow {
+  center: [number, number, number]; points_in_window: number; points_sent: number; las_version: string; crs: string;
+  window_m: [number, number]; pothole: string | null; outline: [number, number][] | null; section: { a: number[]; b: number[] } | null;
+  candidates: { id: string; xy: [number, number]; linked_to: string | null; outline: [number, number][]; depth_mm: number }[];
+  all_candidates: { id: string; linked_to: string | null; depth_mm: number; volume_l: number }[];
+}
+/** Points around a pothole for the 3D view: [x, y, z, mm above the road] each. */
+export async function lidarWindow(survey: string, pothole?: string): Promise<{ data: Float32Array; header: LidarWindow }> {
+  const path = `/surveys/${survey}/lidar/window${pothole ? `?pothole_id=${pothole}` : ""}`;
+  if (IN_BROWSER) return api(path);
+  const r = await api<Response>(path);
+  return { header: JSON.parse(r.headers.get("X-Window") || "{}"), data: new Float32Array(await r.arrayBuffer()) };
 }
 
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
@@ -94,8 +115,7 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
 export async function uploadFile(surveyId: string, kind: "video" | "lidar", file: File,
   onProgress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<void> {
   if (IN_BROWSER) {
-    if (kind === "lidar") throw new ApiError(501, "Point clouds can't be processed on this website yet.");
-    try { const e = await engine(); await e.localVideo(e.media, surveyId, file); } catch (e) { throw asApiError(e); }
+    try { const e = await engine(); await (kind === "lidar" ? e.localScan(surveyId, file) : e.localVideo(e.media, surveyId, file)); } catch (e) { throw asApiError(e); }
     return;
   }
   const start = await api<{ upload_id: string; received: number; chunk_size: number }>("/uploads", {

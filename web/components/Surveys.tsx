@@ -1,5 +1,5 @@
 "use client";
-import { MoreHorizontal, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -85,6 +85,13 @@ function NewSurvey({ ws, onClose }: { ws: WsInfo | null; onClose: () => void }) 
   );
 }
 
+/** Asks first. True once it is gone. */
+export async function deleteSurvey(s: Survey) {
+  if (!confirm(`Delete ${s.code} “${s.name}”? Its video, frames, detections, reviews, point cloud and automatic report are removed. This cannot be undone.`)) return false;
+  await api(`/surveys/${s.id}`, { method: "DELETE" });
+  return true;
+}
+
 export function Surveys() {
   const params = useSearchParams();
   const router = useRouter();
@@ -92,13 +99,6 @@ export function Surveys() {
   const [list, setList] = useState<Survey[] | null>(null);
   const [ws, setWs] = useState<WsInfo | null>(null);
   const [open, setOpen] = useState(params.get("new") === "1");
-  const [menu, setMenu] = useState<string | null>(null);
-  const menuRef = useRef<HTMLSpanElement>(null);
-  useEffect(() => {
-    const h = (e: MouseEvent) => { if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenu(null); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, []);
   const load = useCallback(() => {
     api<Survey[]>("/surveys").then(setList).catch((e) => notify(e.message, true));
     api<WsInfo>("/workspace").then(setWs).catch(() => {});
@@ -110,9 +110,7 @@ export function Surveys() {
     return () => clearInterval(t);
   }, [list, load]);
   const remove = async (s: Survey) => {
-    setMenu(null);
-    if (!confirm(`Delete ${s.code} “${s.name}”? Its video, frames, detections, reviews and point cloud are removed. This cannot be undone.`)) return;
-    try { await api(`/surveys/${s.id}`, { method: "DELETE" }); notify(`${s.code} deleted.`); load(); } catch (e) { notify((e as Error).message, true); }
+    try { if (await deleteSurvey(s)) { notify(`${s.code} deleted.`); load(); } } catch (e) { notify((e as Error).message, true); }
   };
   const mine = list?.filter((s) => !s.is_example) || [];
   const full = ws && mine.length >= ws.limits.max_surveys;
@@ -146,9 +144,8 @@ export function Surveys() {
                 <span data-label="Status" className={`status ${s.status}`}><span className="dot" />{s.status === "processing" && s.job ? `${Math.round(s.job.progress * 100)}%` : STATUS[s.status]}</span>
                 <span data-label="Potholes">{s.status === "ready" && s.counts ? s.counts.potholes : <span className="tcell-none">—</span>}</span>
                 <span data-label="Location" className="muted">{s.location_source === "none" ? "No GPS" : s.coverage_m != null ? `${(s.coverage_m / 1000).toFixed(1)} km` : "Track"}{s.duration_s ? ` · ${fmtDuration(s.duration_s)}` : ""}</span>
-                <span className="row-end" ref={menu === s.id ? menuRef : undefined} onClick={(e) => e.stopPropagation()}>
-                  {!s.is_example && <button className="icon-btn" aria-label={`Actions for ${s.code}`} onClick={() => setMenu(menu === s.id ? null : s.id)}><MoreHorizontal size={22} /></button>}
-                  {menu === s.id && <div className="menu" style={{ right: 0, top: 44 }}><button onClick={() => remove(s)}><Trash2 size={18} />Delete survey</button></div>}
+                <span className="row-end" onClick={(e) => e.stopPropagation()}>
+                  {!s.is_example && <button className="icon-btn" aria-label={`Delete ${s.code}`} title="Delete survey" onClick={() => remove(s)}><Trash2 size={20} /></button>}
                 </span>
               </div>
             ))}

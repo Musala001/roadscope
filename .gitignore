@@ -28,3 +28,5 @@ web/public/ort/
 web/public/live/
 tests/visual/baseline/
 tests/visual/fixture-media/
+web/public/py/
+web/public/pdf-fonts/

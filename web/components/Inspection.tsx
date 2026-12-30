@@ -1,5 +1,5 @@
 "use client";
-import { ChevronDown, Layers as LayersIcon, RotateCcw, Upload } from "lucide-react";
+import { ChevronDown, Layers as LayersIcon, RotateCcw, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -7,6 +7,7 @@ import type { Grade, Job, Pothole, PotholePage, Survey } from "@/lib/api";
 import { api } from "@/lib/api";
 import { fmtDate, fmtDuration } from "@/lib/format";
 import { useShell } from "./AppShell";
+import { deleteSurvey } from "./Surveys";
 import { CameraView, cameraCaption, type Layers } from "./CameraView";
 import { DetectionPanel } from "./DetectionPanel";
 import { LidarDialog, TrackDialog } from "./Dialogs";
@@ -83,7 +84,8 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
       const s = await api<Survey>(`/surveys/${surveyId}`);
       setSurvey(s);
       setLoadErr(null);
-      if (s.lidar) api<{ job: Job | null }>(`/surveys/${surveyId}/lidar`).then((r) => setLidarJob(r.job)).catch(() => {});
+      if (!s.lidar) setLidarJob(null);
+      else api<{ job: Job | null }>(`/surveys/${surveyId}/lidar`).then((r) => setLidarJob(r.job)).catch(() => {});
     } catch (e) { setLoadErr((e as Error).message); }
   }, [surveyId]);
   useEffect(() => { loadSurvey(); }, [loadSurvey]);
@@ -137,7 +139,7 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
     setBusy(true);
     try {
       await api(`/potholes/${selected.id}`, { method: "PATCH", json: { review_state: state } });
-      notify(state === "reviewed" ? `${selected.code} marked as reviewed.` : state === "dismissed" ? `${selected.code} dismissed. It no longer counts toward totals.` : `${selected.code} set back to pending.`);
+      notify(state === "reviewed" ? `${selected.code} marked as reviewed.` : state === "dismissed" ? `${selected.code} removed. The Dismissed list can bring it back.` : `${selected.code} set back to pending.`);
       await Promise.all([loadSurvey(), loadPage()]);
     } catch (e) { notify((e as Error).message, true); } finally { setBusy(false); }
   };
@@ -147,6 +149,9 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
       await api(`/potholes/${selected.id}`, { method: "PATCH", json: { reviewer_severity: g } });
       await Promise.all([loadSurvey(), loadPage()]);
     } catch (e) { notify((e as Error).message, true); }
+  };
+  const remove = async () => {
+    try { if (survey && (await deleteSurvey(survey))) { notify(`${survey.code} deleted.`); router.push("/app/surveys"); } } catch (e) { notify((e as Error).message, true); }
   };
   const retry = async () => {
     if (!survey) return;
@@ -212,6 +217,7 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
           )}
         </div>
         <span>{kind}</span>
+        {!survey.is_example && <button className="btn sm quiet" onClick={remove} aria-label={`Delete ${survey.code}`}><Trash2 size={17} /><span className="txt">Delete survey</span></button>}
       </div>
       <div className="page-head">
         <div style={{ minWidth: 0 }}>

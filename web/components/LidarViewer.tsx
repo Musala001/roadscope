@@ -3,21 +3,13 @@ import { Link2, Maximize, Minus, Plus, Unlink } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { Lidar, Pothole, Survey } from "@/lib/api";
+import type { Lidar, LidarWindow, Pothole, Survey } from "@/lib/api";
 import { toggleFull } from "./CameraView";
-import { api } from "@/lib/api";
+import { api, lidarWindow } from "@/lib/api";
 
-interface Header {
-  center: [number, number, number]; points_in_window: number; points_sent: number; las_version: string; crs: string;
-  window_m: [number, number]; pothole: string | null; outline: [number, number][] | null; section: { a: number[]; b: number[] } | null;
-  candidates: { id: string; xy: [number, number]; linked_to: string | null; outline: [number, number][]; depth_mm: number }[];
-  all_candidates: { id: string; linked_to: string | null; depth_mm: number; volume_l: number }[];
-  residual_range_mm: [number, number];
-}
-
-const EXAG = 6;          // vertical exaggeration so centimetre depressions are visible
+const TALLER = (near: boolean) => (near ? 2.5 : 6); // heights are exaggerated so centimetre depressions are visible
 const LO = -80, HI = 20; // legend range in mm (as designed); colours clamp outside it
-const RAMP = ["#ffffff", "#d0d0d0", "#a2a2a2", "#7a7a7a", "#5c5c5c", "#474747", "#383838"]; // deep is bright: the holes are what matters
+const RAMP = ["#ffffff", "#ffffff", "#e6e6e6", "#c2c2c2", "#959595", "#626262", "#4a4a4a"]; // deep is bright: the holes are what matters
 
 function rampColor(mm: number, out: THREE.Color) {
   const t = Math.min(1, Math.max(0, (mm - LO) / (HI - LO)));
@@ -27,9 +19,9 @@ function rampColor(mm: number, out: THREE.Color) {
   return out;
 }
 
-export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey; lidar: Lidar; pothole: Pothole | null }) {
+export default function LidarViewer({ survey, lidar, pothole, onChanged }: { survey: Survey; lidar: Lidar; pothole: Pothole | null; onChanged: () => void }) {
   const host = useRef<HTMLDivElement>(null);
-  const [hdr, setHdr] = useState<Header | null>(null);
+  const [hdr, setHdr] = useState<LidarWindow | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [axes, setAxes] = useState<{ x: number[]; y: number[]; z: number[] }>({ x: [14, 0], y: [0, -14], z: [8, 8] });
   const [labels, setLabels] = useState<{ key: string; text: string; x: number; y: number; kind: string }[]>([]);
@@ -76,13 +68,11 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
       frame++;
       requestAnimationFrame(tick);
     };
-    const qs = pothole?.id ? `?pothole_id=${pothole.id}` : "";
-    fetch(`/api/surveys/${survey.id}/lidar/window${qs}`, { credentials: "same-origin" }).then(async (r) => {
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || `Could not load points (${r.status}).`);
-      const h: Header = JSON.parse(r.headers.get("X-Window") || "{}");
-      const buf = new Float32Array(await r.arrayBuffer());
+    setErr(null);
+    lidarWindow(survey.id, pothole?.id).then(({ data: buf, header: h }) => {
       if (!alive) return;
-      const n = buf.length / 4;
+      const n = buf.length / 4, EXAG = TALLER(!!h.outline);
+      const spacing = Math.sqrt((h.window_m[0] * h.window_m[1]) / Math.max(1, n)); // points as large as the gaps between them read as a surface
       const pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
       const c = new THREE.Color();
       for (let i = 0; i < n; i++) {
@@ -94,11 +84,11 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
       g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 0.028, vertexColors: true, sizeAttenuation: true })));
-      // surface height near a local point (median of nearby points), for drawing outlines on top of the cloud
+      scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: Math.min(0.09, Math.max(0.02, spacing * 2.2)), vertexColors: true, sizeAttenuation: true })));
+      // height of the road surface at a point, so outlines lie flat on it
       const heightAt = (x: number, y: number) => {
         let s = 0, k = 0;
-        for (let i = 0; i < n && k < 60; i += 7) { const dx = buf[i * 4] - x, dy = buf[i * 4 + 1] - y; if (dx * dx + dy * dy < 0.09) { s += buf[i * 4 + 2]; k++; } }
+        for (let i = 0; i < n && k < 60; i += 7) { const dx = buf[i * 4] - x, dy = buf[i * 4 + 1] - y; if (dx * dx + dy * dy < 0.09) { s += buf[i * 4 + 2] - buf[i * 4 + 3] / 1000; k++; } }
         return k ? (s / k) * EXAG + 0.02 : 0.02;
       };
       const loop = (pts: [number, number][], color: number) => {
@@ -122,7 +112,11 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
         anchors.push({ key: "A", text: "A", kind: "ab", p: a }, { key: "A2", text: "A′", kind: "ab", p: b });
       }
       const fit = () => {
-        cam.position.set(0, h.window_m[0] * 0.55, h.window_m[1] * 1.15);
+        const tall = cam.aspect < 1 ? 1.25 : 1; // a phone held upright sees less to the sides
+        if (h.outline) { // close enough to see into the hole, whatever its size
+          const r = Math.max(0.5, ...h.outline.map(([x, y]) => Math.hypot(x, y)));
+          cam.position.set(r * 1.1 * tall, r * 4.6 * tall, r * 3.6 * tall);
+        } else cam.position.set(0, h.window_m[0] * 0.45 * tall, h.window_m[1] * 0.95 * tall);
         controls.target.set(0, 0, 0);
         controls.update();
       };
@@ -135,12 +129,12 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
       tick();
     }).catch((e) => alive && setErr(e.message));
     return () => { alive = false; ro.disconnect(); controls.dispose(); renderer.dispose(); el.innerHTML = ""; };
-  }, [survey.id, pothole?.id]);
+  }, [survey.id, pothole?.id, pothole?.measurement?.candidate_id, survey.counts?.dismissed]); // a dismissed or newly linked pothole changes what is marked
 
   const link = async (cid: string | null) => {
     if (!pothole) return;
     setLinkOpen(false);
-    try { await api(`/potholes/${pothole.id}/lidar-link`, { method: "POST", json: { candidate_id: cid } }); window.location.reload(); }
+    try { await api(`/potholes/${pothole.id}/lidar-link`, { method: "POST", json: { candidate_id: cid } }); onChanged(); }
     catch (e) { setErr((e as Error).message); }
   };
   const fullscreen = () => toggleFull(host.current?.closest(".view") as HTMLElement | null);
@@ -175,7 +169,7 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
         <button onClick={() => ctl.current?.zoom(0.8)} aria-label="Zoom out"><Minus size={20} /></button>
         <button onClick={fullscreen} aria-label="Full screen"><Maximize size={20} /></button>
       </div>
-      <div className="ov ov-chip ov-hint">Drag to orbit<span className="cap-sep">·</span>Scroll to zoom<span className="cap-sep">·</span>Height ×{EXAG}</div>
+      <div className="ov ov-chip ov-hint">Drag to orbit<span className="cap-sep">·</span>Scroll to zoom<span className="cap-sep">·</span>Height ×{TALLER(!!hdr?.outline)}</div>
       {pothole && hdr && !survey.is_example && (
         <div className="ov-link">
           <button className="btn sm" onClick={() => setLinkOpen((v) => !v)}><Link2 size={16} />{pothole.measurement?.candidate_id ? `Linked to scan · ${pothole.measurement.link}` : "Link to a scan depression"}</button>
@@ -189,9 +183,9 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
               {pothole.measurement?.candidate_id && <button onClick={() => link(null)}><Unlink size={16} />Remove link</button>}
             </div>
           )}
+          {!linkOpen && al?.message && !pothole.measurement && <p>{al.reason === "no_gps" ? "No GPS track, so potholes are linked to the scan by hand." : al.message}</p>}
         </div>
       )}
-      {al?.message && !pothole?.measurement && <div className="ov" style={{ left: "50%", top: 14, transform: "translateX(-50%)", padding: "10px 14px", maxWidth: 420, fontSize: 14 }}>{al.message}</div>}
       {err && <div className="state"><div className="state-box"><h3>Could not show the point cloud</h3><p>{err}</p></div></div>}
       {hdr && <span className="sr-only">{hdr.points_sent} of {hdr.points_in_window} points shown</span>}
     </>

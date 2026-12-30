@@ -2,8 +2,10 @@
 // analysis lasts as long as the video on any device (a slow one just analyses fewer pictures per second). Our own, larger
 // model works on the server beside it. Then: count, outline, blur, save. Resumes from stored detections if the page was closed.
 import { Aligned, parseTrack } from "./gps.ts";
+import { lidarJob, pairAgain } from "./lidar.ts";
 import type { Media } from "./media.ts";
 import type { Region } from "./nets.ts";
+import { autoReport, reportStale } from "./reports.ts";
 import * as db from "./store.ts";
 import { type Box, bestObservations, config, fuse, iou, nms, run as trackAll, type Sample, type Track, Tracker } from "./tracking.ts";
 
@@ -129,8 +131,8 @@ export async function processJob(media: Media, job: db.JobRow): Promise<(() => P
     files.push([name, d.jpeg]);
     return { id: crypto.randomUUID(), survey_id: sid, seq: i + 1, code: code.get(t.id)!, t_best: o.t, t_first: t.obs[0].t, t_last: t.last.t, hits: t.hits, confidence: t.peak, box: o.box,
       outline: d.outlines[mine], outline_source: d.outlines[mine] ? "grabcut" : null, frame_w: w, frame_h: h, lat: null, lon: null, loc_source: "none", loc_accuracy_m: null, along_m: null,
-      severity: "ungraded", severity_basis: NO_SCALE, reviewer_severity: was?.reviewer_severity ?? null, review_state: was?.review_state ?? "pending", reviewed_at: was?.reviewed_at ?? null, dismissed_at: was?.dismissed_at ?? null,
-      measurement: null, others_in_frame: d.ids.flatMap((id, k) => (id === t.id ? [] : [{ code: code.get(id)!, box: d.boxes[k], outline: d.outlines[k] }])) };
+      ...(was?.measurement?.link === "manual" ? { severity: was.severity, severity_basis: was.severity_basis } : { severity: "ungraded" as const, severity_basis: NO_SCALE }), reviewer_severity: was?.reviewer_severity ?? null, review_state: was?.review_state ?? "pending", reviewed_at: was?.reviewed_at ?? null, dismissed_at: was?.dismissed_at ?? null,
+      measurement: was?.measurement?.link === "manual" ? was.measurement : null, others_in_frame: d.ids.flatMap((id, k) => (id === t.id ? [] : [{ code: code.get(id)!, box: d.boxes[k], outline: d.outlines[k] }])) };
   });
   // a slow device analyses fewer pictures, spread over the whole video: what counts here is the time covered
   const covered = Math.min(duration, samples[samples.length - 1].t + 1), bad = (covered * samples.filter((x) => x.q).length) / samples.length;
@@ -148,6 +150,7 @@ export async function processJob(media: Media, job: db.JobRow): Promise<(() => P
         await db.writeFile(`${sid}/frames/${p.code}.jpg`, jpeg);
         changedFrames.add(p.id);
       }
+      await reportStale(sid);
     }
   };
 }
@@ -166,27 +169,31 @@ export async function locate(sid: string) {
     await db.patch("potholes", p.id, at ? { lat: at.lat, lon: at.lon, along_m: at.along, loc_source: s.track!.source } : { lat: null, lon: null, along_m: null, loc_source: a ? "outside_track" : "none" });
   }
   await db.patch("surveys", sid, { coverage_m: a && s.duration_s ? a.coverage(s.duration_s) : null, location_source: a ? s.track!.source : "none" });
+  await pairAgain(sid);
 }
 
 /** Runs queued jobs one at a time. Only one tab at a time holds the lock; if it closes, another picks the work up. */
 export async function serve(media: Media, stop?: AbortSignal) {
   for (const s of await db.all("surveys")) if (s.original_policy === "30d" && !s.original_deleted_at && s.original_expires_at && s.original_expires_at < now() && !["queued", "processing"].includes(s.status)) await db.removeOriginal(s.id);
+  for (const s of await db.all("surveys")) if (s.status === "ready" && !s.reported) await autoReport(s); // surveys from before automatic reports
   while (!stop?.aborted) {
     const job = (await db.all("jobs")).filter((j) => j.state === "queued" || j.state === "running").sort((a, b) => a.created_at - b.created_at)[0];
     if (!job) { await pause(1000); continue; }
     let awake: { release(): Promise<void> } | undefined;
     try { awake = await (navigator as unknown as { wakeLock?: { request(k: string): Promise<{ release(): Promise<void> }> } }).wakeLock?.request("screen"); } catch { /* not allowed: carry on */ }
     await db.patch("jobs", job.id, { state: "running", started_at: job.started_at ?? now() });
+    const scan = job.kind === "lidar" || job.kind === "match";
     try {
-      const after = await processJob(media, job);
+      const after = scan ? await lidarJob(media, job, () => new Cancelled()) : await processJob(media, job);
       await db.patch("jobs", job.id, { state: "done", stage: "Finished", progress: 1, finished_at: now() });
       const s = await db.get("surveys", job.survey_id);
-      if (s?.original_policy === "delete" && !s.original_deleted_at) await db.removeOriginal(s.id);
+      if (s && !scan) await autoReport(s);
+      if (!scan && s?.original_policy === "delete" && !s.original_deleted_at) await db.removeOriginal(s.id);
       await after?.().catch(() => {}); // without the server the quick blur stands
     } catch (e) { // shown to the user, never turned into an empty result
       const state = e instanceof Cancelled ? "cancelled" : "failed", error = state === "failed" ? (e as Error).message || "Processing stopped unexpectedly." : null;
       await db.patch("jobs", job.id, { state, stage: state === "failed" ? "Failed" : "Cancelled", error, finished_at: now() });
-      await db.patch("surveys", job.survey_id, { status: state, error });
+      if (!scan) await db.patch("surveys", job.survey_id, { status: state, error });
     } finally { live.delete(job.survey_id); await awake?.release().catch(() => {}); }
   }
 }

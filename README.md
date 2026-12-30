@@ -16,7 +16,7 @@ and gives a person one list to confirm, dismiss, compare and export. Depth and v
 - `DECISIONS.md` records every decision, licence, source and known limit.
 
 **On Vercel** (`web/`) the app needs no server: the browser plays the video, finds the potholes and keeps the surveys; two small functions run the larger models.
-See sections 12 and 14 of `DECISIONS.md`. Deploy with `node scripts/prepare-models.mjs --split` (once), then `vercel deploy --prod`, both in `web/`.
+See sections 12 and 14 of `DECISIONS.md`. Deploy with `node scripts/prepare-models.mjs --split` (once), then `npm run ship`, both in `web/`.
 Setting `ROADSCOPE_API_URL` switches the site to the Python engine instead.
 
 Uploaded videos, models, the database and keys are never committed.

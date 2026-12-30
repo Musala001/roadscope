@@ -9,9 +9,9 @@ import numpy as np
 from .. import db
 from . import job as lidar_job
 from . import surface
+from .core import HALF_X, HALF_Y
 
 MAX_POINTS = 120_000
-HALF_X, HALF_Y = 4.0, 2.6
 
 
 def window(s: dict, pothole_id: str | None, candidate: str | None) -> tuple[bytes, dict]:
@@ -21,14 +21,17 @@ def window(s: dict, pothole_id: str | None, candidate: str | None) -> tuple[byte
     if meta.get("status") != "ready":
         raise LookupError("The point cloud is not ready.")
     cands = [db.row(r)["data"] for r in conn.execute("SELECT data FROM lidar_candidates WHERE survey_id=?", (s["id"],)).fetchall()]
-    linked = {}
+    linked, gone = {}, set()  # a dismissed pothole's marking is not drawn
     target, meas, code = None, None, None
-    for p in db.rows(conn.execute("SELECT id, code, measurement FROM potholes WHERE survey_id=?", (s["id"],)).fetchall()):
+    for p in db.rows(conn.execute("SELECT id, code, measurement, review_state FROM potholes WHERE survey_id=?", (s["id"],)).fetchall()):
         cid = (p["measurement"] or {}).get("candidate_id")
-        if cid:
+        if cid and p["review_state"] == "dismissed" and p["id"] != pothole_id:
+            gone.add(cid)
+        elif cid:
             linked[cid] = p["code"]
         if pothole_id and p["id"] == pothole_id:
             meas, code = p["measurement"], p["code"]
+    cands = [c for c in cands if c["id"] not in gone or c["id"] in linked]
     if meas and meas.get("candidate_id"):
         target = next((c for c in cands if c["id"] == meas["candidate_id"]), None)
     if target is None and candidate:
@@ -38,8 +41,9 @@ def window(s: dict, pothole_id: str | None, candidate: str | None) -> tuple[byte
     else:
         b = meta["bounds"]
         best = max(cands, key=lambda c: c["measure"]["volume_l"]) if cands else None
-        cx, cy = (best["x"], best["y"]) if best else ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-    pts = lidar_job.load_points(s, cx - HALF_X, cy - HALF_Y, cx + HALF_X, cy + HALF_Y, ground_only=False)
+        rest = meta.get("rest") or {"x": (b[0] + b[2]) / 2, "y": (b[1] + b[3]) / 2}
+        cx, cy = (best["x"], best["y"]) if best else (rest["x"], rest["y"])
+    pts = lidar_job.load_points(s, cx - HALF_X, cy - HALF_Y, cx + HALF_X, cy + HALF_Y)
     if len(pts) == 0:
         raise LookupError("No points around this location.")
     tm = target["measure"] if target else None

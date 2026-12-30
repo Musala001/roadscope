@@ -14,18 +14,19 @@ export default function Privacy() {
 
         <h2>Where your surveys are kept</h2>
         <p>On this website, your surveys stay in your own browser, on your own device: the video, the frames, the detections, your reviews and your reports. There are no accounts and we keep no copy, so we cannot see, recover or delete them for you. Deleting a survey, or clearing this site’s data in your browser, removes them.</p>
-        <p>Your browser finds the potholes itself. Beside that, it sends single frames of the video to RoadScope’s own model, which runs on Vercel’s servers and may be outside South Africa, and small copies of the saved frames for a second check for people and vehicles. <strong>These frames are sent before blurring</strong>, over an encrypted connection. Each one is analysed in memory and then discarded: RoadScope does not store it, log it or use it for training. The whole video, its sound and your location track are never sent.</p>
+        <p>Your browser finds the potholes itself. Beside that, it sends single frames of the video to RoadScope’s own model, which runs on Vercel’s servers and may be outside South Africa, and small copies of the saved frames for a second check for people and vehicles. <strong>These frames are sent before blurring</strong>, over an encrypted connection. Each one is analysed in memory and then discarded: RoadScope does not store it, log it or use it for training. The whole video, its sound, your location track and your LiDAR scans are never sent.</p>
 
         <h2>What we process</h2>
         <ul>
           <li><strong>Frames from road videos you add.</strong> They can show people, vehicles and number plates, which can be personal information under the Protection of Personal Information Act (POPIA).</li>
           <li><strong>Location tracks</strong> (GPX, CSV or subtitle files) you add to a survey. They are read in your browser.</li>
+          <li><strong>LiDAR scans</strong> (LAS or LAZ files) you add to a survey. They are read and measured in your browser and stay there.</li>
           <li><strong>Survey details and review decisions</strong> you enter, with the date and time of each review. They stay in your browser.</li>
           <li><strong>Technical request data.</strong> Like any web host, Vercel handles your IP address and browser type to deliver the site. RoadScope sets no tracking or advertising cookies.</li>
         </ul>
 
         <h2>How faces and number plates are protected</h2>
-        <p>Every image RoadScope saves, including report images, is blurred first, then checked again by a larger model. While a video is being analysed, the picture on your own screen is blurred too, but the blur can lag behind something that moves quickly. RoadScope detects people and vehicles with an automated model and blurs each one completely, which covers faces and number plates. Automated detection can miss very small or partly hidden people or vehicles; if you see one that is not blurred, dismiss that detection or delete the survey before you share a report.</p>
+        <p>Every image RoadScope saves, including report images, is blurred first, then checked again by a larger model. While a video is being analysed, the picture on your own screen is blurred too, but the blur can lag behind something that moves quickly. RoadScope detects people and vehicles with an automated model and blurs each one completely, which covers faces and number plates. Automated detection can miss very small or partly hidden people or vehicles; if you see one that is not blurred, mark that detection “Not a pothole” or delete the survey before you share a report.</p>
 
         <h2>Original videos</h2>
         <ul>

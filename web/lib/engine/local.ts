@@ -1,12 +1,14 @@
 // Answers the same calls as the Python API (roadscope/api.py), from this browser's own storage.
-import type { Grade, Pothole, Survey } from "../api";
+import type { Grade, Job, Pothole, Survey } from "../api";
 import { parseTrack } from "./gps.ts";
+import { addScan, lidarOut, link, scanOf, setCrs, windowOf } from "./lidar.ts";
 import type { Media } from "./media.ts";
 import { changedFrames, loadTrack, locate, MODEL, SENSITIVITY, serve } from "./process.ts";
+import { autoReport, reportFile, surveyFile } from "./reports.ts";
 import * as db from "./store.ts";
 
 export class LocalError extends Error { status: number; constructor(status: number, m: string) { super(m); this.status = status; } }
-export const LIMITS = { max_video_mb: 500, max_video_minutes: 15, max_surveys: 10, max_concurrent_jobs: 1, max_lidar_mb: 0 };
+export const LIMITS = { max_video_mb: 500, max_video_minutes: 15, max_surveys: 10, max_concurrent_jobs: 1, max_lidar_mb: 500 };
 const CREDIT = "Models: YOLO26 nano for potholes by sushant758 (Pothole-Detection-Project, Ultralytics YOLO, AGPL-3.0) and RoadScope RF-DETR Small, trained by RoadScope on Kaggle (based on RF-DETR by Roboflow, Apache-2.0).";
 export const MODEL_INFO = { id: MODEL, label: "RoadScope live", credit: CREDIT, description: "A small YOLO26 network on every analysed frame, and RoadScope's own RF-DETR on as many as it can manage." };
 const DAY = 86400, now = () => Date.now() / 1000;
@@ -20,7 +22,9 @@ async function frameUrl(p: db.Hole) {
   return u;
 }
 const gradeOf = (p: db.Hole): Grade => p.reviewer_severity || p.severity || "ungraded";
-const holeOut = async (p: db.Hole, image = true): Promise<Pothole> => ({ ...p, grade: gradeOf(p), frame_url: image ? await frameUrl(p) : null });
+const goneFrom = async (survey: string) => new Set((await db.holesOf(survey)).filter((p) => p.review_state === "dismissed").map((p) => p.code));
+/** A dismissed pothole's marking goes from every picture it was drawn in. */
+const holeOut = async (p: db.Hole, gone?: Set<string>): Promise<Pothole> => { const g = gone || (await goneFrom(p.survey_id)); return { ...p, others_in_frame: p.others_in_frame?.filter((o) => !g.has(o.code)) ?? null, grade: gradeOf(p), frame_url: await frameUrl(p) }; };
 
 async function surveyOut(s: db.Row): Promise<Survey> {
   let counts: Survey["counts"] = null;
@@ -29,24 +33,26 @@ async function surveyOut(s: db.Row): Promise<Survey> {
     counts = { potholes: live.length, dismissed: ps.length - live.length, reviewed: live.filter((p) => p.review_state === "reviewed").length, high: g("high"), moderate: g("moderate"), low: g("low"), ungraded: g("ungraded") };
   }
   const j = await db.jobOf(s.id);
-  return { ...s, counts, lidar: null, model: MODEL_INFO, has_preview: false, preview_url: null, can_reprocess: !s.original_deleted_at && (await db.hasFile(`${s.id}/video`)),
-    job: j && { id: j.id, kind: j.kind, state: j.state, stage: j.stage, progress: j.progress, error: j.error, created_at: j.created_at, started_at: j.started_at, finished_at: j.finished_at, feed: j.feed, timings: null, sampled: j.sampled, fps_processing: j.fps } };
+  return { ...s, counts, lidar: lidarOut(await scanOf(s.id)), model: MODEL_INFO, has_preview: false, preview_url: null, can_reprocess: !s.original_deleted_at && (await db.hasFile(`${s.id}/video`)),
+    job: jobOut(j) };
 }
+const jobOut = (j: db.JobRow | null): Job | null => j && { id: j.id, kind: j.kind, state: j.state, stage: j.stage, progress: j.progress, error: j.error, created_at: j.created_at, started_at: j.started_at, finished_at: j.finished_at, feed: j.feed, timings: null, sampled: j.sampled, fps_processing: j.fps };
 const need = async (id: string) => (await db.get("surveys", id)) || no(404, "This survey isn't in this browser. Surveys stay on the device where they were made.");
 const queue = async (survey_id: string, kind: "video" | "retrack") => {
-  if ((await db.of("jobs", survey_id)).some((j) => j.state === "queued" || j.state === "running")) no(409, "This survey is already being processed.");
+  if ((await db.of("jobs", survey_id)).some((j) => (j.kind === "video" || j.kind === "retrack") && (j.state === "queued" || j.state === "running"))) no(409, "This survey is already being processed.");
   const old = await db.jobOf(survey_id);
   await db.put("jobs", { id: crypto.randomUUID(), survey_id, kind, state: "queued", stage: "Waiting to start", progress: 0, error: null, created_at: now(), started_at: null, finished_at: null, cancel: false,
     sampled: old?.sampled || 0, fps: null, feed: kind === "video" ? old?.feed || [] : [] });
 };
 
-export interface Side { survey: Survey; metrics: { potholes: number | null; length_km: number | null; volume_l: null; volume_per_km: null; measured: number; total: number; with_gps: number }; route: [number, number][] | null; pins: unknown[] }
+export interface Side { survey: Survey; metrics: { potholes: number | null; length_km: number | null; volume_l: number | null; volume_per_km: number | null; measured: number; total: number; with_gps: number }; route: [number, number][] | null; pins: unknown[] }
 async function side(id: string | null): Promise<Side | null> {
   const s = id ? await db.get("surveys", id) : undefined;
   if (!s) return null;
   const ready = s.status === "ready", live = ready ? (await db.holesOf(s.id)).filter((p) => p.review_state !== "dismissed") : [], gps = live.filter((p) => p.lat != null);
+  const vol = live.map((p) => p.measurement?.volume_l ?? null), litres = vol.length && vol.every((v) => v != null) ? vol.reduce((a, v) => a! + v!, 0) : null, km = ready && s.coverage_m ? s.coverage_m / 1000 : null; // a total only when every counted pothole was measured
   return { survey: await surveyOut(s), route: (await loadTrack(s))?.line(s.duration_s || 1e12) ?? null, pins: gps.map((p) => ({ id: p.id, code: p.code, lat: p.lat, lon: p.lon, grade: gradeOf(p) })),
-    metrics: { potholes: ready ? live.length : null, length_km: ready && s.coverage_m ? s.coverage_m / 1000 : null, volume_l: null, volume_per_km: null, measured: 0, total: live.length, with_gps: gps.length } };
+    metrics: { potholes: ready ? live.length : null, length_km: km, volume_l: litres, volume_per_km: litres != null && km ? litres / km : null, measured: vol.filter((v) => v != null).length, total: live.length, with_gps: gps.length } };
 }
 interface Cmp { survey_a: string | null; survey_b: string | null; rate: number | null; currency: string }
 const compare = async (): Promise<Cmp> => (await db.readFile<Cmp>("compare")) || { survey_a: null, survey_b: null, rate: null, currency: "ZAR" };
@@ -104,8 +110,8 @@ export async function localApi(path: string, method = "GET", body: any = undefin
       const s = await need(id), sev = q.get("severity") || "all", per = Number(q.get("per_page")) || 10;
       let l = s.status === "ready" ? await db.holesOf(id) : [];
       l = l.filter((p) => (sev === "dismissed") === (p.review_state === "dismissed") && (sev === "all" || sev === "dismissed" || gradeOf(p) === sev));
-      const pages = Math.ceil(l.length / per), page = Math.max(1, Math.min(Number(q.get("page")) || 1, Math.max(1, pages)));
-      return { items: await Promise.all(l.slice((page - 1) * per, page * per).map((p) => holeOut(p))), total: l.length, page, pages,
+      const gone = await goneFrom(id), pages = Math.ceil(l.length / per), page = Math.max(1, Math.min(Number(q.get("page")) || 1, Math.max(1, pages)));
+      return { items: await Promise.all(l.slice((page - 1) * per, page * per).map((p) => holeOut(p, gone))), total: l.length, page, pages,
         all: l.map((p) => ({ id: p.id, code: p.code, grade: gradeOf(p), review_state: p.review_state, lat: p.lat, lon: p.lon, t_best: p.t_best })) };
     }
     case "GET surveys/:id/route": { const s = await need(id); return { coordinates: (await loadTrack(s))?.line(s.duration_s || 1e12) ?? null }; }
@@ -121,6 +127,13 @@ export async function localApi(path: string, method = "GET", body: any = undefin
       await locate(id);
       return surveyOut(await need(id));
     }
+    case "GET surveys/:id/lidar": {
+      await need(id);
+      if (c === "window") return windowOf(id, q.get("pothole_id"));
+      return { lidar: lidarOut(await scanOf(id)), job: jobOut(await db.jobOf(id, true)), candidates: (await scanOf(id))?.candidates || [] };
+    }
+    case "POST surveys/:id/lidar": await need(id); await setCrs(id, Number(body.get("epsg"))); return {};
+    case "POST potholes/:id/lidar-link": await link((await db.get("potholes", id)) || no(404, "Pothole not found."), body.candidate_id); return holeOut((await db.get("potholes", id))!);
     case "POST jobs/:id/cancel": {
       const j = (await db.get("jobs", id)) || no(404, "Job not found.");
       await db.patch("jobs", id, j.state === "queued" ? { state: "cancelled", stage: "Cancelled", cancel: true, finished_at: now() } : { cancel: true, stage: "Cancelling" });
@@ -142,18 +155,18 @@ export async function localApi(path: string, method = "GET", body: any = undefin
     }
     case "GET reports": return (await db.all("reports")).sort((x, y) => y.created_at - x.created_at);
     case "POST reports": {
-      const R = await import("./report.ts"), id = crypto.randomUUID(), stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+      const id = crypto.randomUUID(), stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
       let blob: Blob, title: string, filename: string, survey_id: string | null = null;
       if (body.kind === "compare_pdf") {
-        const k = await compare(), x = await side(k.survey_a), y = await side(k.survey_b);
+        const R = await import("./report.ts"), k = await compare(), x = await side(k.survey_a), y = await side(k.survey_b);
         if (!x || !y) return no(409, "Choose two surveys to compare first.");
-        blob = await R.comparePdf(x, y); title = `Compare ${x.survey.code} vs ${y.survey.code} · PDF`; filename = `compare-${x.survey.code}-${y.survey.code}-${stamp}.pdf`;
+        blob = await R.comparePdf(x, y, k); title = `Compare ${x.survey.code} vs ${y.survey.code} · PDF`; filename = `compare-${x.survey.code}-${y.survey.code}-${stamp}.pdf`;
       } else {
-        const s = await need(body.survey_id);
+        const s = await need(body.survey_id), csv = body.kind === "csv";
         if (s.status !== "ready") no(409, "Reports can be made once processing has finished successfully.");
-        const every = await db.holesOf(s.id), shown = body.include_dismissed ? every : every.filter((p) => p.review_state !== "dismissed"), csv = body.kind === "csv";
+        if (body.auto) return autoReport(s);
         survey_id = s.id;
-        blob = csv ? R.csv(s, shown) : await R.surveyPdf(s, every, shown, (await loadTrack(s))?.line(s.duration_s || 1e12) ?? null, (p) => db.readFile(`${s.id}/frames/${p.code}.jpg`));
+        blob = await surveyFile(s, csv, body.include_dismissed);
         title = `${s.code} · ${s.name} · ${csv ? "CSV" : "PDF"}`; filename = `${s.code}-${csv ? "detections" : "report"}-${stamp}.${csv ? "csv" : "pdf"}`;
       }
       const r: db.ReportRow = { id, survey_id, kind: body.kind, title, size: blob.size, created_at: now(), filename };
@@ -161,10 +174,14 @@ export async function localApi(path: string, method = "GET", body: any = undefin
       await db.put("reports", r);
       return r;
     }
-    case "GET reports/:id/download": return { blob: (await db.readFile(`reports/${id}`)) || no(410, "This report file is no longer stored."), filename: (await db.get("reports", id))?.filename || "report" };
+    case "GET reports/:id": return (await db.get("reports", id)) || no(404, "This report isn't in this browser.");
+    case "GET reports/:id/download": {
+      const r = (await db.get("reports", id)) || no(404, "This report isn't in this browser.");
+      return { blob: (await reportFile(r)) || no(410, "This report file is no longer stored."), filename: r.filename };
+    }
     case "DELETE reports/:id": await db.del("reports", id); await db.removeFile(`reports/${id}`); return { deleted: id };
   }
-  return no(501, a === "surveys" && b === "lidar" || c === "lidar" ? "Point clouds can't be processed on this website yet." : "This isn't available on this website.");
+  return no(501, "This isn't available on this website.");
 }
 
 /** Take a video into this browser's storage and queue it. Nothing is uploaded. */
@@ -179,4 +196,14 @@ export async function localVideo(media: Media, surveyId: string, file: File): Pr
   await db.writeFile(`${s.id}/video`, file);
   await db.patch("surveys", s.id, { video: { width, height, fps: 4, duration_s: duration }, duration_s: duration, status: "queued", updated_at: now(), original_expires_at: s.original_policy === "30d" ? s.created_at + 30 * DAY : null });
   await queue(s.id, "video");
+}
+
+/** Take a point cloud into this browser's storage and queue it. Nothing is uploaded. */
+export async function localScan(surveyId: string, file: File): Promise<void> {
+  const s = await need(surveyId);
+  if (s.status !== "ready") no(409, "Add the point cloud once the video has been processed.");
+  if (!/\.(las|laz)$/i.test(file.name)) no(415, "Point clouds must be LAS or LAZ files.");
+  if (file.size > LIMITS.max_lidar_mb * 1024 * 1024) no(413, `Point clouds can be up to ${LIMITS.max_lidar_mb} MB here. Cut out the stretch of road you need.`);
+  await navigator.storage?.persist?.().catch(() => false);
+  await addScan(s.id, file);
 }

@@ -67,12 +67,25 @@ def run_job(job: dict) -> None:
             raise ValueError(f"unknown job kind {job['kind']}")
         finish(job, "done")
         if job["kind"] in ("video", "retrack"):
-            retention.after_processing(job["survey_id"])
+            after_video(job["survey_id"])
     except video.Cancelled:
         finish(job, "cancelled")
     except Exception as e:  # the error is shown to the user; never turned into an empty result
         log.error("job %s failed: %s", job["id"], traceback.format_exc())
         finish(job, "failed", str(e) or e.__class__.__name__)
+
+
+def after_video(survey_id: str) -> None:
+    from . import reports
+    from .lidar import align
+    try:
+        align.realign(survey_id)
+        s = db.row(db.get().execute("SELECT * FROM surveys WHERE id=? AND is_example=0", (survey_id,)).fetchone())
+        if s:
+            reports.ensure_auto(s)
+    except Exception:  # the survey itself is finished and stays so
+        log.error("after processing %s: %s", survey_id, traceback.format_exc())
+    retention.after_processing(survey_id)
 
 
 def keep_beating(stop: threading.Event, every: float = 3.0) -> None:
