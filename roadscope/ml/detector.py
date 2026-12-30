@@ -22,6 +22,7 @@ STD = np.array([0.229, 0.224, 0.225], np.float32)
 class Detection:
     box: tuple[float, float, float, float]  # x, y, w, h in source pixels
     score: float
+    src: int = 1  # which model saw it: 1 the fast one, 2 RoadScope's own, 3 both
 
 
 def registry() -> dict:
@@ -47,6 +48,18 @@ def export_onnx(model_id: str) -> Path:
     info = model_info(model_id)
     out = onnx_path(model_id)
     if out.exists():
+        return out
+    if info.get("local_file"):  # our own training output
+        import hashlib
+        import shutil
+
+        got = ROOT / info["local_file"]
+        if not got.exists():
+            raise FileNotFoundError(f"{info['local_file']} is missing. Download it with: kaggle kernels output musalandouvhada/roadscope-pothole-training -p data/kaggle-full")
+        if hashlib.sha256(got.read_bytes()).hexdigest() != info["sha256"]:
+            raise ValueError(f"The model file for '{model_id}' does not match its recorded checksum.")
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(got, out)
         return out
     from huggingface_hub import hf_hub_download
 
@@ -74,7 +87,7 @@ def export_onnx(model_id: str) -> Path:
 class Detector:
     _lock = threading.Lock()
 
-    def __init__(self, model_id: str | None = None):
+    def __init__(self, model_id: str | None = None, threads: int | None = None):
         import openvino as ov
 
         self.info = model_info(model_id)
@@ -85,7 +98,7 @@ class Detector:
             )
         core = ov.Core()
         self.compiled = core.compile_model(
-            str(path), "CPU", {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_NUM_THREADS": settings.cpu_threads}
+            str(path), "CPU", {"PERFORMANCE_HINT": "LATENCY", "INFERENCE_NUM_THREADS": threads or settings.cpu_threads}
         )
         self.n = int(self.compiled.inputs[0].shape[2])
         self.cls = int(self.info["pothole_class"])
@@ -116,6 +129,19 @@ class Detector:
             x0, y0 = (cx - bw / 2) * w, (cy - bh / 2) * h
             out.append(Detection((float(x0), float(y0), float(bw * w), float(bh * h)), float(scores[q])))
         return nms(out, 0.6)
+
+
+def fuse(fast: list[Detection], own: list[Detection]) -> list[Detection]:
+    """Merge what the two models saw in one frame. The same pothole found by both keeps its better box and score."""
+    out = list(fast)
+    for d in own:
+        i = max(range(len(out)), key=lambda k: iou(out[k].box, d.box), default=None)
+        if i is not None and (iou(out[i].box, d.box) >= 0.35 or containment(out[i].box, d.box) >= 0.8):
+            keep = max(out[i], d, key=lambda v: v.score)
+            out[i] = Detection(keep.box, keep.score, 3)
+        else:
+            out.append(Detection(d.box, d.score, 2))
+    return out
 
 
 def iou(a, b) -> float:

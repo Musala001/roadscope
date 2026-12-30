@@ -1,5 +1,9 @@
 """Video survey processing: sample frames -> detect -> track -> outline best frames -> blur -> save.
 
+Keeping up: with the live models, analysis follows a clock. It never falls behind the video: if this computer is
+too slow for every sample, samples are skipped and the achieved rate is reported. RoadScope's own, larger model
+works beside it on the newest frame whenever there is time to spare, and for OWN_SHARE of the time when there is not.
+
 Privacy: unblurred pixels exist only in memory, inside the encrypted original, and inside the
 encrypted candidate-frame cache (deleted together with the original). Every stored or served
 image passes through the privacy blur first.
@@ -11,6 +15,7 @@ from __future__ import annotations
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as NotYet
 from pathlib import Path
 
 import cv2
@@ -18,12 +23,18 @@ import numpy as np
 
 from .. import db, storage
 from ..config import settings
+from ..ml import outline
+from ..ml.detector import Detection, fuse
 from . import motion, tracking
 
 DARK_MEAN = 28.0       # mean grey level below this: too dark to analyse
 BLUR_VAR = 12.0        # Laplacian variance below this: too blurred to analyse
 DET_FLOOR = 0.10       # everything above this is kept, so sensitivity can change later
-PREVIEW_EVERY_S = 6.0  # live preview frame interval (video seconds)
+PREVIEW_EVERY_S = 6.0  # live preview frame interval (video seconds), older single models
+LIVE_PREVIEW_S = 1.5   # the same with the live models
+PACE = 0.78            # share of the video's length that detection may take; outlines and blur need the rest
+BEHIND_S = 0.4         # skip samples when further behind the clock than this
+OWN_SHARE = 1 / 8      # with no time to spare, RoadScope's own model may still be busy for this share of the time
 
 
 class Cancelled(Exception):
@@ -31,22 +42,25 @@ class Cancelled(Exception):
 
 
 class _Models:
-    detector = None
-    segmenter = None
+    model_id = None
+    detector = None  # looks at every sample
+    second = None    # RoadScope's own model, only beside the live detector
     privacy = None
 
     @classmethod
     def load(cls, model_id: str):
-        from ..ml.detector import Detector
-        from ..ml.privacy import Privacy
-        from ..ml.segmenter import Segmenter
+        from ..ml import live
+        from ..ml.detector import Detector, model_info
 
-        if cls.detector is None or cls.detector.info["id"] != model_id:
-            cls.detector = Detector(model_id)
-        if cls.segmenter is None:
-            cls.segmenter = Segmenter(settings.cpu_threads)
+        if cls.model_id != model_id:
+            info = model_info(model_id)
+            if info["kind"] == "duo":
+                cls.detector, cls.second = live.LiveDetector(), Detector(info["second"], max(1, settings.cpu_threads // 2))
+            else:
+                cls.detector, cls.second = Detector(model_id), None
+            cls.model_id = model_id
         if cls.privacy is None:
-            cls.privacy = Privacy(settings.cpu_threads)
+            cls.privacy = live.LivePrivacy()
         return cls
 
 
@@ -127,6 +141,7 @@ def run(job_row: dict) -> None:
     cache = sdir / "candidates"
     cache.mkdir(exist_ok=True)
     plain = storage.tmp_dir() / f"{job.id}.video"
+    pool = None
     try:
         storage.decrypt_file(original, plain)
         meta = probe(plain)
@@ -151,9 +166,35 @@ def run(job_row: dict) -> None:
         if det_path.exists():
             samples = [json.loads(l) for l in det_path.read_text().splitlines() if l.strip()]
             for smp in samples:
-                live.step(smp["step"], smp["frame"], smp["t"], [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]], smp.get("m"))
+                live.step(smp["step"], smp["frame"], smp["t"], [((d[0], d[1], d[2], d[3]), *d[4:]) for d in smp["dets"]], smp.get("m"))
         camera = motion.CameraMotion()
         last_preview_t = -1e9
+        paced = m.second is not None
+        preview_every = LIVE_PREVIEW_S if paced else PREVIEW_EVERY_S
+        t_start, clock = next_frame / fps, time.monotonic()
+        pool = ThreadPoolExecutor(1)
+        looking: tuple | None = None  # (future, sample) that RoadScope's own model is busy with
+        skipped = int(info.get("skipped", 0))
+        last_own_t, own_cost = -1e9, 0.0
+
+        def collect(wait: float = 0.0) -> bool:
+            """Add the second model's answer to its sample. True when it is free again."""
+            nonlocal looking, own_cost
+            if looking is None:
+                return True
+            fut, smp, frame = looking
+            try:
+                own, own_cost = fut.result(timeout=max(0.0, wait))
+            except NotYet:
+                return False
+            looking = None
+            fused = fuse([Detection(tuple(d[:4]), d[4], d[5]) for d in smp["dets"]], own)
+            if fused and not smp["dets"]:
+                _keep_frame(cache, smp["frame"], frame)
+            smp["dets"] = [_det(d) for d in fused]
+            smp["own"] = 1
+            return True
+
         feed = info.get("feed") or []
         job.update(stage="Detecting potholes")
         with open(det_path, "a") as out:
@@ -163,6 +204,14 @@ def run(job_row: dict) -> None:
                     ok = cap.grab()
                     fi += 1
                     timings["decode"] += time.time() - t0
+                    if not ok:
+                        break
+                    continue
+                # the last sample is always analysed, so the end of the road is never left out
+                if paced and samples and fi + step < n and time.monotonic() - clock > (fi / fps - t_start) * PACE + BEHIND_S:
+                    ok = cap.grab()  # behind the clock: leave this sample out
+                    fi += 1
+                    skipped += 1
                     if not ok:
                         break
                     continue
@@ -178,21 +227,26 @@ def run(job_row: dict) -> None:
                 dets = []
                 if q is None:
                     t1 = time.time()
-                    dets = [[*d.box, d.score] for d in m.detector.detect(frame, DET_FLOOR)]
+                    dets = m.detector.detect(frame, DET_FLOOR)
                     timings["detect"] += time.time() - t1
                     if dets:
-                        ok_, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
-                        _enc_write(cache / f"{fi}.enc", jpg.tobytes())
-                smp = {"step": fi // step, "frame": fi, "t": round(t, 3), "q": q, "m": m_cam, "dets": [[round(v, 1) for v in d[:4]] + [round(d[4], 4)] for d in dets]}
+                        _keep_frame(cache, fi, frame)
+                smp = {"step": fi // step, "frame": fi, "t": round(t, 3), "q": q, "m": m_cam, "dets": [_det(d) for d in dets]}
                 out.write(json.dumps(smp) + "\n")
                 out.flush()
                 samples.append(smp)
+                if paced and q is None:
+                    # a fast computer waits for the larger model, up to half the video's length; a slow one never does
+                    late = time.monotonic() - clock - (t - t_start) * PACE
+                    if collect((t - t_start) * 0.5 - (time.monotonic() - clock)) and (late < 0 or t - last_own_t >= own_cost / OWN_SHARE):
+                        last_own_t = t
+                        looking = (pool.submit(_timed, m.second, frame), smp, frame)
                 before = {tr.id for tr in live.active + live.finished if tr.hits >= 2}
-                live.step(smp["step"], fi, t, [((d[0], d[1], d[2], d[3]), d[4]) for d in smp["dets"]], m_cam)
+                live.step(smp["step"], fi, t, [((d[0], d[1], d[2], d[3]), *d[4:]) for d in smp["dets"]], m_cam)
                 for tr in live.active:
                     if tr.hits >= 2 and tr.id not in before and all(f["track"] != tr.id for f in feed):
                         feed.insert(0, {"track": tr.id, "t": round(tr.obs[0].t, 1), "score": round(tr.peak, 3)})
-                if t - last_preview_t >= PREVIEW_EVERY_S:
+                if t - last_preview_t >= preview_every * (2 if paced and skipped > len(samples) / 4 else 1):
                     t2 = time.time()
                     _write_preview(sdir, frame, [tr.last.box for tr in live.active if tr.last.frame == fi], m)
                     timings["blur"] += time.time() - t2
@@ -200,17 +254,68 @@ def run(job_row: dict) -> None:
                 fi += 1
                 if time.time() - job.t_last_beat > 2:
                     job.check_cancel()
-                    info.update(timings=timings, feed=feed[:50], sampled=len(samples),
-                                fps_processing=round(len(samples) / max(1e-6, sum(timings.values())), 2))
-                    job.update(progress=round(0.8 * fi / n, 4), checkpoint={"next_frame": fi}, info=info)
+                    info.update(timings=timings, feed=feed[:50], sampled=len(samples), skipped=skipped, own=sum("own" in x for x in samples),
+                                fps_processing=round((t - t_start) * len(samples) / max(1e-6, t * (time.monotonic() - clock)), 2))
+                    job.update(progress=round(0.9 * fi / n, 4), checkpoint={"next_frame": fi}, info=info)
                     job.t_last_beat = time.time()
         cap.release()
+        if paced:
+            collect((n / fps - t_start) * PACE - (time.monotonic() - clock))
+            tmp = det_path.with_suffix(".tmp")  # with the larger model's answers added
+            tmp.write_text("".join(json.dumps(x) + "\n" for x in samples))
+            tmp.replace(det_path)
         job.check_cancel()
-        info.update(timings=timings, feed=feed[:50], sampled=len(samples))
-        job.update(stage="Outlining potholes", progress=0.8, checkpoint={"next_frame": n}, info=info)
-        finalize(s, samples, meta, step, job, info, timings)
+        info.update(timings=timings, feed=feed[:50], sampled=len(samples), skipped=skipped, own=sum("own" in x for x in samples),
+                    detect_s=round(time.monotonic() - clock, 1))
+        job.update(stage="Outlining potholes", progress=0.9, checkpoint={"next_frame": n}, info=info)
+        rows = finalize(s, samples, meta, step, job, info, timings)
+        info["total_s"] = round(time.monotonic() - clock, 1)
+        job.update(stage="Checking the blur again", info=info)
+        recheck_privacy(sdir, rows, job)
     finally:
+        if pool:
+            pool.shutdown(wait=True, cancel_futures=True)
         plain.unlink(missing_ok=True)
+
+
+def _timed(model, frame: np.ndarray) -> tuple[list[Detection], float]:
+    t = time.monotonic()
+    return model.detect(frame, 0.2), time.monotonic() - t
+
+
+def _det(d: Detection) -> list:
+    return [round(v, 1) for v in d.box] + [round(d.score, 4), d.src]
+
+
+def _keep_frame(cache: Path, fi: int, frame: np.ndarray) -> None:
+    ok, jpg = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    _enc_write(cache / f"{fi}.enc", jpg.tobytes())
+
+
+def recheck_privacy(sdir: Path, rows: list[dict], job: Job) -> None:
+    """The results are already on screen. Now the larger privacy model looks at every saved image again and hides
+    anything the fast one missed. It only ever adds blur."""
+    from ..ml.privacy import Privacy, cover
+
+    by_frame: dict[int, list[str]] = {}
+    for r in rows:
+        by_frame.setdefault(r["frame_best"], []).append(r["frame_asset"])
+    strong = Privacy(settings.cpu_threads) if by_frame else None
+    for fi, names in by_frame.items():
+        job.check_cancel()
+        job.update()
+        enc = sdir / "candidates" / f"{fi}.enc"
+        if not enc.exists():
+            continue
+        regions = strong.regions(cv2.imdecode(np.frombuffer(_enc_read(enc), np.uint8), cv2.IMREAD_COLOR))
+        if not regions:
+            continue
+        shown = cv2.imread(str(sdir / "frames" / names[0]))
+        ok, jpg = cv2.imencode(".jpg", cover(shown, regions), [cv2.IMWRITE_JPEG_QUALITY, 88])
+        for name in names:
+            tmp = sdir / "frames" / f"{name}.tmp"
+            tmp.write_bytes(jpg.tobytes())
+            tmp.replace(sdir / "frames" / name)
 
 
 def _write_preview(sdir: Path, frame: np.ndarray, boxes, m) -> None:
@@ -262,7 +367,7 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
                 raise ValueError("Candidate frames are no longer stored; reprocessing needs the original video.")
             frame = cv2.imdecode(np.frombuffer(_enc_read(enc), np.uint8), cv2.IMREAD_COLOR)
             t1 = time.time()
-            outlines = m.segmenter.outlines(frame, [b for _, b in visible])
+            outlines = outline.outlines(frame, [b for _, b in visible])
             timings["outline"] += time.time() - t1
             t2 = time.time()
             blurred, _ = m.privacy.blur(frame)
@@ -274,10 +379,10 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
         polys, jpeg = done[o.frame]
         fname = f"{codes[tr.id]}.jpg"
         (frames_dir / fname).write_bytes(jpeg)
-        others, outline = [], None
+        others, shape = [], None
         for (tid, b), poly in zip(visible, polys):
             if tid == tr.id:
-                outline = poly
+                shape = poly
             else:
                 others.append({"code": codes[tid], "box": [round(v, 1) for v in b], "outline": poly})
         prev = _match_old(old, tr)
@@ -285,7 +390,7 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
             "id": db.new_id(), "survey_id": s["id"], "workspace_id": ws, "seq": i + 1, "code": codes[tr.id],
             "track_id": tr.id, "t_best": o.t, "t_first": tr.obs[0].t, "t_last": tr.last.t, "frame_best": o.frame,
             "hits": tr.hits, "confidence": round(tr.peak, 4), "box": db.j([round(v, 1) for v in o.box]),
-            "outline": db.j(outline) if outline else None, "outline_source": "sam2.1-hiera-tiny" if outline else None,
+            "outline": db.j(shape) if shape else None, "outline_source": outline.SOURCE if shape else None,
             "frame_asset": fname, "frame_w": w, "frame_h": h, "others_in_frame": db.j(others),
             "review_state": prev["review_state"] if prev else "pending",
             "reviewed_at": prev["reviewed_at"] if prev else None,
@@ -294,10 +399,12 @@ def finalize(s: dict, samples: list[dict], meta: dict, step: int, job: Job | Non
             "severity": "ungraded", "severity_basis": "No measured scale in this video, so size and severity are not measured",
         })
         if job:
-            job.update(progress=round(0.8 + 0.18 * (i + 1) / total, 4), info={**info, "timings": timings})
+            job.update(progress=round(0.9 + 0.09 * (i + 1) / total, 4), info={**info, "timings": timings})
     usable = [x for x in samples if x.get("q") is None]
-    unusable = min(meta["duration_s"], (len(samples) - len(usable)) * step / meta["fps"])
-    analysed = max(0.0, min(len(usable) * step / meta["fps"], meta["duration_s"] - unusable))
+    # samples skipped to keep up count like their neighbours: the time covered is what matters, the rate is reported
+    covered = min(meta["duration_s"], (samples[-1]["frame"] + step) / meta["fps"]) if samples else 0.0
+    unusable = covered * (len(samples) - len(usable)) / max(1, len(samples))
+    analysed = covered - unusable
     with db.tx() as c:
         c.execute("DELETE FROM potholes WHERE survey_id=?", (s["id"],))
         for r in new_rows:

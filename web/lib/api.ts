@@ -22,7 +22,7 @@ export interface Survey {
   counts: null | { potholes: number; dismissed: number; reviewed: number; high: number; moderate: number; low: number; ungraded: number };
   video: null | { width: number; height: number; fps: number; duration_s: number };
   lidar: Lidar | null; model: { id: string; label: string; credit: string } | null;
-  job?: Job | null; has_preview?: boolean; track?: { filename: string; points: number; source: string } | null; can_reprocess?: boolean;
+  job?: Job | null; has_preview?: boolean; preview_url?: string | null; track?: { filename: string; points: number; source: string } | null; can_reprocess?: boolean;
 }
 export interface Measurement {
   source: string; source_label: string; length_m: number | null; width_m: number | null; area_m2: number | null;
@@ -46,7 +46,25 @@ export class ApiError extends Error {
   constructor(status: number, message: string) { super(message); this.status = status; }
 }
 
+/** On the public website there is no processing server: the browser keeps the surveys and does the work (lib/engine). */
+export const IN_BROWSER = !!process.env.NEXT_PUBLIC_SITE_ONLY;
+async function engine() {
+  const [local, media] = await Promise.all([import("./engine/local.ts"), import("./engine/media.ts")]);
+  local.startEngine(media.browserMedia);
+  return { ...local, media: media.browserMedia };
+}
+const asApiError = (e: unknown) => new ApiError((e as { status?: number }).status || 0, (e as Error)?.message || "Something went wrong in this browser.");
+
+/** Save a finished report to the user's downloads. */
+export async function saveReport(id: string) {
+  const a = document.createElement("a");
+  a.href = `/api/reports/${id}/download`; a.download = "";
+  if (IN_BROWSER) { const r = await api<{ blob: Blob; filename: string }>(`/reports/${id}/download`); a.href = URL.createObjectURL(r.blob); a.download = r.filename; setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 export async function api<T = unknown>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  if (IN_BROWSER) { try { return (await (await engine()).localApi(path, init?.method, init?.json ?? init?.body)) as T; } catch (e) { throw asApiError(e); } }
   const opts: RequestInit = { credentials: "same-origin", cache: "no-store", ...init };
   if (init?.json !== undefined) {
     opts.body = JSON.stringify(init.json);
@@ -74,7 +92,12 @@ export async function api<T = unknown>(path: string, init?: RequestInit & { json
 
 /** Chunked, resumable upload: survives dropped connections by asking the server how much it has. */
 export async function uploadFile(surveyId: string, kind: "video" | "lidar", file: File,
-  onProgress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<{ survey: Survey; job: Job }> {
+  onProgress: (sent: number, total: number) => void, signal?: AbortSignal): Promise<void> {
+  if (IN_BROWSER) {
+    if (kind === "lidar") throw new ApiError(501, "Point clouds can't be processed on this website yet.");
+    try { const e = await engine(); await e.localVideo(e.media, surveyId, file); } catch (e) { throw asApiError(e); }
+    return;
+  }
   const start = await api<{ upload_id: string; received: number; chunk_size: number }>("/uploads", {
     method: "POST", json: { survey_id: surveyId, kind, filename: file.name, size: file.size },
   });
@@ -109,5 +132,5 @@ export async function uploadFile(surveyId: string, kind: "video" | "lidar", file
       offset = st.received;
     }
   }
-  return api(`/uploads/${id}/complete`, { method: "POST" });
+  await api(`/uploads/${id}/complete`, { method: "POST" });
 }

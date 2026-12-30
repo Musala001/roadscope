@@ -75,6 +75,19 @@ def run_job(job: dict) -> None:
         finish(job, "failed", str(e) or e.__class__.__name__)
 
 
+def keep_beating(stop: threading.Event, every: float = 3.0) -> None:
+    """Tells the app the worker is alive, also in the middle of a long job."""
+    beat = settings.data_dir / "worker.heartbeat"
+    new = beat.with_suffix(".new")  # swapped in whole, so the app never reads half a file
+    while not stop.is_set():
+        try:
+            new.write_text(json.dumps({"pid": os.getpid(), "at": time.time(), "detector": settings.detector}))
+            new.replace(beat)
+        except OSError as e:
+            log.warning("heartbeat not written: %s", e)
+        stop.wait(every)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     db.init()
@@ -82,10 +95,14 @@ def main() -> None:
     signal.signal(signal.SIGINT, lambda *_: _stop.set())
     log.info("worker %s started (mode=%s, detector=%s, max jobs=%s)", os.getpid(), settings.mode, settings.detector,
              settings.max_concurrent_jobs)
+    threading.Thread(target=keep_beating, args=(_stop,), daemon=True).start()
+    try:  # load the models now, so the first video starts straight away
+        from .pipeline import video
+        video._Models.load(settings.detector)
+    except Exception:
+        log.error("models could not be loaded: %s", traceback.format_exc())
     last_sweep = 0.0
-    beat = settings.data_dir / "worker.heartbeat"
     while not _stop.is_set():
-        beat.write_text(json.dumps({"pid": os.getpid(), "at": time.time(), "detector": settings.detector}))
         if time.time() - last_sweep > 600:
             try:
                 retention.sweep()

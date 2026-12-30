@@ -42,7 +42,7 @@ Where this log differs from PLAN.md, this log is the current state. Newest secti
 
 ## 4. Detection model
 
-**In use: `preview-pothole-rfdetr-nano`** = Pothole RF-DETR Nano v4 by Infra Intelligence (`infra-intelligence/pothole-rfdetr-nano`).
+**In use since 30 Dec 2026: `roadscope-live` (two models, see section 14). Before that: `preview-pothole-rfdetr-nano`** = Pothole RF-DETR Nano v4 by Infra Intelligence (`infra-intelligence/pothole-rfdetr-nano`).
 
 - **Weights licence: Apache-2.0** (model card and NOTICE). Based on RF-DETR by Roboflow (Apache-2.0). The download is checked against the publisher's SHA-256.
 - Training data: RDD2022 (CC BY 4.0 on figshare, CC BY-SA 4.0 on GitHub), Hazels Space road damage dataset (CC BY 4.0), and the publisher's own images. Credit is shown in the app, reports and Terms page.
@@ -111,6 +111,8 @@ Every detection was looked at once on its best frame by Claude. This is not a gr
 
 ## 9. Design: deliberate differences from the PNGs
 
+**Superseded by section 16** (30 Dec 2026). Kept as a record.
+
 | PNG | Built | Why |
 |---|---|---|
 | Tab "Aerial imagery", mode "TOP DOWN" | **"Video frame"**, mode **"CAMERA VIEW"** | A windscreen frame isn't aerial imagery. Scale bar, north arrow and A–A′ are hidden because a perspective frame has none. |
@@ -152,3 +154,79 @@ Two of your suggested figures were left out:
 
 - **750,000 km network length.** The IOL article states it with no source, and its own breakdown (SANRAL 21,403 km, provinces 204,830 km, municipalities 292,207 km) adds up to about 518,440 km.
 - **R220 billion provincial backlog.** The Freight News page loads without its article text, so the figure could not be confirmed.
+
+## 12. The public website processes video without a server (30 Dec 2026)
+
+The owner asked for free hosting only, built the way the rAIL app works. The local version (`./roadscope.sh start`) is unchanged.
+
+| Part | Where it runs on the website |
+|---|---|
+| Reading the video, sampling 4 frames per second, camera motion, tracking, counting, review, compare, reports | The visitor's browser (`web/lib/engine`) |
+| Pothole detection, people and vehicle detection, SAM 2.1 outlines | Three Vercel functions (`web/app/api`), one model each. They store and log no images |
+| Surveys, frames, videos, reports | IndexedDB in the visitor's browser. No copy is kept elsewhere |
+
+- The tracking, motion, outline and GPS code is a port of the Python. `web/tests/parity.test.mjs` compares the two on real footage; `web/tests/engine.test.mjs` runs the whole flow.
+- **Frames are sent to the functions before blurring**, because the blur model runs there. The privacy page says so.
+- Limits: 500 MB, 5 minutes and 10 surveys per browser. Vercel's free plan has a monthly processing allowance; when it runs out, processing fails with a clear message and nothing is charged.
+- The tab must stay open. If it is closed, analysis resumes from stored detections on the next visit.
+- Not on the website: LiDAR, the Example survey and the contact form.
+- The website is deployed from the owner's computer (`vercel deploy --prod` in `web/`), because our own export of the blur model is uploaded in parts (`node scripts/prepare-models.mjs --split`) and is not in git.
+
+## 13. Kaggle test run (29 Dec 2026)
+
+The short run passed from download to export. Its scores say nothing about our model (300 images, one epoch).
+On 60 locked South African frames (109 potholes) the current preview model scored **AP50 0.059** (95% interval 0.023 to 0.176) and found 6% of potholes at its published
+threshold. These frames were chosen because they contain potholes, and most are small and far away, but it means the preview model is weak on ordinary dashcam footage.
+The full run (training capped at 8 hours) was started on 29 Dec 2026.
+
+**Full run, finished 30 Dec 2026** (early stop at epoch 20 of 24). Locked South African test: 1,835 images, 826 potholes, 21 stretches of road.
+
+| | AP50 (95% interval) | Precision | Recall |
+|---|---|---|---|
+| Ours, RF-DETR Small, threshold 0.35 | **0.616** (0.586 to 0.659) | 0.737 | 0.562 |
+| Old preview model, its best threshold | 0.053 (0.023 to 0.078) | 0.525 | 0.063 |
+
+## 14. Detection in real time (30 Dec 2026)
+
+**Goal:** a 2-minute video takes 2 minutes. Before, the 113 s clip took about 68 minutes on the demo computer: outlines 39 min, detection 24 min, blur 5 min.
+
+| Step | Before | Now |
+|---|---|---|
+| Detection | RF-DETR Nano, 3.1 s per frame | YOLO26 nano re-cut to the video's shape, 0.14 s, with our RF-DETR beside it |
+| Outlines | SAM 2.1, about 30 s per frame | GrabCut inside the box, 0.04 s per pothole (`ml/outline.py`). No outline is drawn when the shape is implausible |
+| Blur | RF-DETR Nano COCO, about 2.5 s | YOLO26 nano COCO, 0.2 s; RF-DETR checks every saved picture again after the results are shown |
+| Clock | none | Samples are skipped when behind, so analysis can't take longer than the video |
+
+**Measured on the demo computer, 113 s clip: results after 106 s**, 2.5 frames analysed per second, 51 potholes listed. With Chrome open on the same computer, choosing the file to results took 112 s (146 frames, 41 potholes, our model on 1 frame): a busier computer looks at fewer frames, so the count changes from run to run. The second blur check then runs for up to about 2 minutes in the background, and a second video waits for it. In the 51-pothole run, looked at once by Claude: #37 is the car, and some potholes from the first 27 s are repeats, because the camera pans. Not a ground-truth count.
+
+**Why two models.** On the owner's clip the nano finds large, near potholes ours misses. On 12 South African dashcam examples it found almost nothing (0 on ten of them), and those are what ours was trained for. Neither replaces the other. Their combined accuracy has **not** been measured.
+
+- A pothole seen once counts if our model scored it 0.35 or more, because it looks at too few frames to see everything twice.
+- **Known limit: on the demo computer our model manages only about 2 frames in the clip** (6 to 10 s each), so there the result is nearly all the nano's. A normal laptop or a server does far more. The real fix is a nano trained on our own Kaggle data.
+- Models tried and rejected: `seanjudelyons/yolov8n-pothole-segmentation-onnx` (misses most, marks the dashboard), and the YOLO models from `Tasneeem-AL-Houwari` and `hau0911` (miss more than the one chosen). Only ONNX files were tried: `.pt` files can run code when opened.
+- **Licence: the nano and the blur nano are Ultralytics YOLO26, AGPL-3.0.** This departs from the earlier "RF-DETR only" answer. Offering them on a public website brings a duty to publish the app's source under a compatible licence, or to buy an Ultralytics licence. Decide before launch. The pothole repository has no licence file of its own; its README names AGPL-3.0.
+
+**Privacy check of the fast blur:** on 10 frames of busy traffic it missed 3 of 82 large people or vehicles the bigger model found. That is why the bigger model checks saved pictures again. On the website the live picture can also lag behind moving things; the privacy page says so.
+
+**On the website** the video plays and is analysed in the visitor's own browser (WebGPU, else the processor). Our model and the second blur check run on the server; if they can't be reached, analysis carries on without them. This replaces the first two rows of the table in section 12, and SAM is gone. Measured on the demo computer in Chrome with the server functions blocked, 113 s clip: 31 s to load the models, 114 s of detection (100 frames, 0.9 per second), 23 s of outlining, 33 potholes listed. So detection keeps up, but the whole thing took 170 s; the local app is better there.
+
+**Landing page:** own design, black and white, one action, almost no text. The contact form, its API and the "Why South Africa" page are gone; the sourced figures are on About. The detection screens kept the approved design until section 16.
+
+## 15. Online, and our own fast model (30 Dec 2026)
+
+- **Live:** https://roadscope-nine.vercel.app, deployed from the owner's computer at the owner's request after being told about the AGPL-3.0 duty in section 14. (`roadscope.vercel.app` belongs to someone else.) The 249 MB of model parts uploaded without a limit error. The previous deployment stays available for a rollback.
+- **Open:** the source is in a private repository, so the AGPL-3.0 duty to offer it to visitors is not met yet. Either publish the source or replace both YOLO26 networks.
+- **Training started on Kaggle's free GPU:** `musalandouvhada/roadscope-live-training`, written by `ml/build_live_notebook.py`. It is D-FINE nano (Apache-2.0) on the same data and the same locked test, compared there with the YOLO network it would replace and with our larger model.
+- **Speed checked before training:** side by side on the demo computer at 320x576, D-FINE nano with 100 candidate boxes took 251 ms a frame and the YOLO nano 211 ms (median of 14; both slower than usual because the computer was busy).
+- Swap only if it is clearly better on the locked test **and** holds up on the owner's clip. The app then needs a new reader for its output (boxes 0..1, scores per class).
+- The fast blur network is still YOLO26. The untrained D-FINE nano (COCO, Apache-2.0) is the likely replacement; its blur recall has not been measured.
+
+## 16. One look for the whole app (30 Dec 2026)
+
+- The owner asked for the detection, review and all other app screens to look like the landing page, to keep working the same way, and to fit phones. This replaces the approved PNG designs, so `tests/visual/visual.mjs` (which compares with them) no longer applies.
+- Black and white, one typeface (Archivo), square corners. White corner brackets mark the chosen pothole, live and in review. Outlines are white on a dark edge, so they show on any road.
+- Severity without colour: full square = high, half = moderate, empty = low, dashed = ungraded. The word is always beside it.
+- Phones: navigation at the bottom, the picture from edge to edge, review buttons always within reach, pinch to zoom, and choosing a row returns to the picture. Checked at 320, 360, 390, 768, 1024 and 1440 px: nothing is wider than the screen.
+- Totals that were not measured (high severity, coverage) are left out of the header instead of shown as "—". Elsewhere "—" still means not measured.
+- PDF reports use black instead of lavender. Severity colours stay there, for print.
+- The source is published under AGPL-3.0 (`LICENSE`), because the site uses two AGPL-3.0 networks.

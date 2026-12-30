@@ -1,7 +1,7 @@
 """Runtime settings. Everything here can be overridden in the `.env` file at the project root.
 
 No secrets live in code: the encryption key is generated on first run into the data folder,
-and SMTP / Google Maps credentials are read from the environment only.
+and the Google Maps key is read from the environment only.
 """
 from __future__ import annotations
 
@@ -54,16 +54,10 @@ class Settings:
     max_lidar_mb: int = field(default_factory=lambda: _int("MAX_LIDAR_MB", 2048))
     max_surveys_per_workspace: int = field(default_factory=lambda: _int("MAX_SURVEYS_PER_WORKSPACE", 20))
     max_concurrent_jobs: int = field(default_factory=lambda: _int("MAX_CONCURRENT_JOBS", 1))
-    detector: str = field(default_factory=lambda: os.environ.get("ROADSCOPE_DETECTOR", "preview-pothole-rfdetr-nano"))
+    detector: str = field(default_factory=lambda: os.environ.get("ROADSCOPE_DETECTOR", "roadscope-live"))
     sample_fps: float = field(default_factory=lambda: _float("SAMPLE_FPS", 4.0))
     cpu_threads: int = field(default_factory=lambda: _int("CPU_THREADS", 2))
     cookie_secure: bool = field(default_factory=lambda: os.environ.get("COOKIE_SECURE", "0") == "1")
-    smtp_host: str = field(default_factory=lambda: os.environ.get("SMTP_HOST", ""))
-    smtp_port: int = field(default_factory=lambda: _int("SMTP_PORT", 587))
-    smtp_user: str = field(default_factory=lambda: os.environ.get("SMTP_USER", ""))
-    smtp_password: str = field(default_factory=lambda: os.environ.get("SMTP_PASSWORD", ""))
-    smtp_from: str = field(default_factory=lambda: os.environ.get("SMTP_FROM", ""))
-    contact_to: str = field(default_factory=lambda: os.environ.get("CONTACT_TO", ""))
     chrome_path: str = field(default_factory=lambda: os.environ.get("CHROME_PATH", "google-chrome"))
 
     @property
@@ -73,10 +67,6 @@ class Settings:
     @property
     def shared(self) -> bool:
         return self.mode == "shared"
-
-    @property
-    def contact_configured(self) -> bool:
-        return bool(self.smtp_host and self.smtp_from and self.contact_to)
 
 
 settings = Settings()

@@ -21,3 +21,8 @@ web/tsconfig.tsbuildinfo
 
 .vercel/
 ml/kaggle-output/
+web/models/
+web/models-parts/
+web/public/opencv.js
+web/public/ort/
+web/public/live/

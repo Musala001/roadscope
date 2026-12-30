@@ -1,0 +1,54 @@
+"use client";
+import { useEffect, useRef } from "react";
+import type { Live } from "@/lib/engine/process";
+
+/** The playing video with the potholes being followed drawn on it. People and vehicles are covered before anything is shown. */
+export function LiveView({ id }: { id: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current!, g = c.getContext("2d")!, dots = document.createElement("canvas"), k = dots.getContext("2d")!;
+    let raf = 0, off = false, was = -1, live: Map<string, Live> | null = null;
+    import("@/lib/engine/process").then((m) => { live = m.live; });
+    const draw = () => {
+      if (off) return;
+      raf = requestAnimationFrame(draw);
+      const v = live?.get(id);
+      if (!v?.picture || !v.hiddenKnown || (v.still ? v.at : v.t) === was) return; // nothing is shown until the first search for people has finished
+      const still = v.still;
+      was = still ? v.at : v.t;
+      const s = Math.min(1, 1280 / Math.max(v.width, v.height)), w = Math.round(v.width * s), h = Math.round(v.height * s);
+      if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+      g.drawImage(still ? still.picture : v.picture, 0, 0, w, h);
+      for (const [x0, y0, x1, y1] of v.hidden) {
+        const m = 0.06, X = (x0 - (x1 - x0) * m) * s, Y = (y0 - (y1 - y0) * m) * s, W = (x1 - x0) * (1 + 2 * m) * s, H = (y1 - y0) * (1 + 2 * m) * s; // a little wider: they move between searches
+        if (W < 2 || H < 2) continue;
+        dots.width = Math.max(1, Math.round(W / 16)); dots.height = Math.max(1, Math.round(H / 16));
+        k.drawImage(c, X, Y, W, H, 0, 0, dots.width, dots.height);
+        g.drawImage(dots, 0, 0, dots.width, dots.height, X, Y, W, H);
+      }
+      const age = (v.t - v.at) / 0.2, u = Math.max(w / Math.max(1, c.clientWidth), h / Math.max(1, c.clientHeight)); // so labels read the same size however the video is scaled
+      g.font = `700 ${Math.round(13 * u)}px "Archivo Variable", sans-serif`; g.textBaseline = "middle";
+      const boxes: [number[], number][] = still ? still.tracks.map((t) => [t.box, t.score]) : [];
+      if (!still) for (const t of v.tracks) {
+        const old = v.step - t.last.step + age, n = t.obs.length, gap = n > 1 ? t.last.step - t.obs[n - 2].step : 99;
+        if (t.misses > 1 || old > 9) continue; // too long ago to say where it is now
+        boxes.push([t.predict(gap <= 6 ? Math.min(old, 4) : 0), t.last.score]); // the video has moved on since that frame was analysed
+      }
+      for (const [box, score] of boxes) {
+        const [x, y, bw, bh] = box.map((n) => n * s);
+        const L = Math.min(bw, bh, 26 * u) * 0.45;
+        g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(x, y, bw, bh);
+        g.beginPath();
+        for (const [px, py, a, b] of [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]] as const) { g.moveTo(px + a * L, py); g.lineTo(px, py); g.lineTo(px, py + b * L); }
+        g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 5.5 * u; g.stroke();
+        g.strokeStyle = "#fff"; g.lineWidth = 2.8 * u; g.stroke();
+        const label = `${Math.round(score * 100)}%`, lw = g.measureText(label).width + 12 * u, lh = 19 * u, ly = y - lh - 4 * u < 0 ? y + bh + 4 * u : y - lh - 4 * u;
+        const lx = Math.max(0, Math.min(x, w - lw));
+        g.fillStyle = "#fff"; g.fillRect(lx, ly, lw, lh); g.fillStyle = "#000"; g.fillText(label, lx + 6 * u, ly + lh / 2);
+      }
+    };
+    draw();
+    return () => { off = true; cancelAnimationFrame(raf); };
+  }, [id]);
+  return <canvas ref={ref} className="live" aria-label="The video being analysed, with potholes marked" role="img" />;
+}

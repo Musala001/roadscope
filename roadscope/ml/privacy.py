@@ -46,14 +46,17 @@ class Privacy:
             r = self.cm([x])
         boxes = r[self.cm.outputs[0]][0]
         p = 1.0 / (1.0 + np.exp(-r[self.cm.outputs[1]][0][:, self.ids]))
+        return self.areas(boxes[p.max(1) >= self.thr], w, h)
+
+    @staticmethod
+    def areas(boxes: np.ndarray, w: int, h: int, m: float = 0.08) -> list[tuple[int, int, int, int]]:
+        """Pixel areas to hide, with a margin, from rows of centre x, centre y, width, height (0..1)."""
         out = []
-        for q in np.where(p.max(1) >= self.thr)[0]:
-            cx, cy, bw, bh = boxes[q]
+        for cx, cy, bw, bh in boxes.tolist():
             x0, y0, x1, y1 = (cx - bw / 2) * w, (cy - bh / 2) * h, (cx + bw / 2) * w, (cy + bh / 2) * h
             # The recording vehicle's own dashboard/bonnet: touches the bottom edge and spans most of the width.
             if y1 >= h * 0.97 and (x1 - x0) >= w * 0.7:
                 continue
-            m = 0.08
             out.append((int(max(0, x0 - bw * w * m)), int(max(0, y0 - bh * h * m)),
                         int(min(w, x1 + bw * w * m)), int(min(h, y1 + bh * h * m))))
         return out
@@ -61,12 +64,15 @@ class Privacy:
     def blur(self, bgr: np.ndarray) -> tuple[np.ndarray, int]:
         """Return a blurred copy and the number of regions covered."""
         regs = self.regions(bgr)
-        out = bgr.copy()
-        for x0, y0, x1, y1 in regs:
-            if x1 - x0 < 2 or y1 - y0 < 2:
-                continue
-            roi = out[y0:y1, x0:x1]
-            # Pixelate then blur: irreversible and visually calm against the dark UI.
-            small = cv2.resize(roi, (max(1, (x1 - x0) // 16), max(1, (y1 - y0) // 16)), interpolation=cv2.INTER_AREA)
-            out[y0:y1, x0:x1] = cv2.GaussianBlur(cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST), (0, 0), 6)
-        return out, len(regs)
+        return cover(bgr, regs), len(regs)
+
+
+def cover(bgr: np.ndarray, regions) -> np.ndarray:
+    out = bgr.copy()
+    for x0, y0, x1, y1 in regions:
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        # Pixelate then blur: irreversible and visually calm against the dark UI.
+        small = cv2.resize(out[y0:y1, x0:x1], (max(1, (x1 - x0) // 16), max(1, (y1 - y0) // 16)), interpolation=cv2.INTER_AREA)
+        out[y0:y1, x0:x1] = cv2.GaussianBlur(cv2.resize(small, (x1 - x0, y1 - y0), interpolation=cv2.INTER_NEAREST), (0, 0), 6)
+    return out

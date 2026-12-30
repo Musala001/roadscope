@@ -125,30 +125,30 @@ def _route_svg(coords: list[list[float]] | None, pins: list[dict], w: int = 640,
     dots = "".join(f'<circle cx="{px(p["lon"]):.1f}" cy="{py(p["lat"]):.1f}" r="5" fill="{col[p["grade"]]}" stroke="#fff" stroke-width="1.5"/>'
                    f'<text x="{px(p["lon"]) + 8:.1f}" y="{py(p["lat"]) - 6:.1f}" class="pin">{html.escape(p["code"])}</text>' for p in pins)
     return (f'<svg viewBox="0 0 {w} {h}" width="100%" class="route"><rect width="{w}" height="{h}" fill="#f4f5f9"/>'
-            f'<polyline points="{line}" fill="none" stroke="#7b63e0" stroke-width="3" stroke-dasharray="7 4"/>{dots}</svg>')
+            f'<polyline points="{line}" fill="none" stroke="#000" stroke-width="3" stroke-dasharray="7 4"/>{dots}</svg>')
 
 
-LOGO = ('<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#101323" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+LOGO = ('<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
         '<path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M12 8.2 15.8 12 12 15.8 8.2 12Z"/></svg>')
 
 TEMPLATE = Environment(autoescape=True).from_string(r"""<!doctype html><html><head><meta charset="utf-8"><title>{{ title }}</title>
 <style>{{ fonts|safe }}
 @page{size:A4;margin:16mm 14mm 18mm}
 *{box-sizing:border-box}body{font-family:Inter,sans-serif;color:#141a26;font-size:10pt;margin:0}
-.mono{font-family:'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase;font-size:7.5pt;color:#5b4bb3}
+.mono{font-family:'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase;font-size:7.5pt;color:#000}
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13pt}
-.logo{width:22px;height:22px;border-radius:6px;background:#ae98ff;display:inline-grid;place-items:center}
+.logo{width:22px;height:22px;border-radius:0;background:#000;display:inline-grid;place-items:center}
 h1{font-size:20pt;margin:14px 0 2px}h2{font-size:12pt;margin:18px 0 8px}h3{font-size:11pt;margin:0 0 4px}
 .muted{color:#5d6576}.small{font-size:8.5pt}
 table{width:100%;border-collapse:collapse;font-size:8.8pt}
 th{font-family:'JetBrains Mono',monospace;font-size:7pt;letter-spacing:.04em;text-transform:uppercase;text-align:left;color:#5d6576;background:#eef0f6;padding:6px 7px}
 td{padding:6px 7px;border-bottom:1px solid #dfe3ec;vertical-align:top}
 .kv td:first-child{color:#5d6576;width:34%}
-.stats{display:flex;gap:10px;margin:12px 0}.stat{flex:1;border:1px solid #dfe3ec;border-radius:8px;padding:9px 11px}
+.stats{display:flex;gap:10px;margin:12px 0}.stat{flex:1;border:1px solid #dfe3ec;border-radius:0;padding:9px 11px}
 .stat b{font-size:15pt;display:block}.chip{display:inline-block;border-radius:4px;padding:1px 6px;font-size:8pt;font-weight:500}
 .high{background:#ffe6da;color:#a8431a}.moderate{background:#fcf0d2;color:#7d5c0b}.low{background:#d8f6eb;color:#126b4c}.ungraded{background:#eceef4;color:#4a5263}
-.note{border-left:3px solid #ae98ff;background:#f6f3ff;padding:8px 10px;margin:10px 0;font-size:8.8pt}
-.det{page-break-inside:avoid;border:1px solid #dfe3ec;border-radius:8px;padding:10px;margin:0 0 12px;display:flex;gap:12px}
+.note{border-left:3px solid #000;background:#f4f4f4;padding:8px 10px;margin:10px 0;font-size:8.8pt}
+.det{page-break-inside:avoid;border:1px solid #dfe3ec;border-radius:0;padding:10px;margin:0 0 12px;display:flex;gap:12px}
 .det .img{position:relative;width:58%;flex:none}.det img{width:100%;display:block;border-radius:5px}.det svg.ov{position:absolute;inset:0;width:100%;height:100%}
 .det .meta{flex:1}.pin{font-family:'JetBrains Mono',monospace;font-size:9px;fill:#141a26}
 .pb{page-break-before:always}footer{margin-top:18px;font-size:7.5pt;color:#7b8396}
@@ -193,7 +193,8 @@ def _overlay(p: dict) -> str:
         return ""
     pts = " ".join(f"{x},{y}" for x, y in p["outline"])
     return (f'<svg class="ov" viewBox="0 0 {p["frame_w"]} {p["frame_h"]}" preserveAspectRatio="none">'
-            f'<polygon points="{pts}" fill="rgba(174,152,255,.25)" stroke="#ae98ff" stroke-width="{max(2, p["frame_w"] / 400):.1f}"/></svg>')
+            f'<polygon points="{pts}" fill="none" stroke="#000" stroke-opacity=".6" stroke-width="{max(2, p["frame_w"] / 400) * 2.2:.1f}"/>'
+            f'<polygon points="{pts}" fill="rgba(255,255,255,.18)" stroke="#fff" stroke-width="{max(2, p["frame_w"] / 400):.1f}"/></svg>')
 
 
 def _when(t: float | None) -> str:
@@ -245,7 +246,7 @@ def survey_report(ws: str, s: dict, kind: str, include_dismissed: bool) -> dict:
             "review_at": _when(p["reviewed_at"] or p["dismissed_at"]), "img": f"data:image/jpeg;base64,{b64}", "svg": _overlay(p),
             "hits": p["hits"], "span": f"{fmt_t(p['t_first'])}–{fmt_t(p['t_last'])}",
             "loc": "No GPS" if p["lat"] is None else f"{p['lat']:.5f}, {p['lon']:.5f} ({p['loc_source'].upper()})",
-            "outline": "SAM 2.1 (automatic)" if p["outline"] else "Not available: the automatic outline was not reliable for this frame",
+            "outline": "Automatic" if p["outline"] else "Not available: the automatic outline was not reliable for this frame",
             "lw": "—" if m.get("length_m") is None else f"{m['length_m']:.2f} × {m['width_m']:.2f} m",
             "msource": m.get("source_label") or "Not measured (video only)",
         })
@@ -262,7 +263,7 @@ def survey_report(ws: str, s: dict, kind: str, include_dismissed: bool) -> dict:
     method = [("Detection", f"{mi['label']}: {mi['description']}"),
               ("Model accuracy", "Not yet evaluated by RoadScope on South African test footage"),
               ("Counting", f"Each pothole is tracked across sampled frames ({settings.sample_fps:g} per second) and counted once"),
-              ("Outlines", "SAM 2.1 tiny, prompted with each detection box"),
+              ("Outlines", "Automatic, from colour and texture edges inside each detection box"),
               ("Measurements", "Depth and volume need an aligned LiDAR scan" if not any(p.get("measurement") for p in live) else "From aligned LiDAR returns, measured against a fitted road surface"),
               ("Sensitivity", f"{s['sensitivity']:.2f}")]
     subtitle = " · ".join(x for x in (s["area"], " ".join(x for x in (s["direction"], s["road"]) if x), fmt_date(s["survey_date"])) if x)
@@ -279,11 +280,11 @@ def survey_report(ws: str, s: dict, kind: str, include_dismissed: bool) -> dict:
 
 COMPARE = Environment(autoescape=True).from_string(r"""<!doctype html><html><head><meta charset="utf-8"><style>{{ fonts|safe }}
 @page{size:A4;margin:16mm 14mm}body{font-family:Inter,sans-serif;color:#141a26;font-size:10pt}
-.mono{font-family:'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase;font-size:7.5pt;color:#5b4bb3}
-.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13pt}.logo{width:22px;height:22px;border-radius:6px;background:#ae98ff}
+.mono{font-family:'JetBrains Mono',monospace;letter-spacing:.04em;text-transform:uppercase;font-size:7.5pt;color:#000}
+.brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13pt}.logo{width:22px;height:22px;border-radius:0;background:#000}
 h1{font-size:20pt;margin:14px 0 4px}h2{font-size:12pt;margin:18px 0 8px}table{width:100%;border-collapse:collapse;font-size:9pt}
 th{font-family:'JetBrains Mono',monospace;font-size:7pt;text-transform:uppercase;letter-spacing:.04em;text-align:left;background:#eef0f6;color:#5d6576;padding:6px 7px}
-td{padding:7px;border-bottom:1px solid #dfe3ec}.muted{color:#5d6576}.note{border-left:3px solid #ae98ff;background:#f6f3ff;padding:8px 10px;margin:12px 0}
+td{padding:7px;border-bottom:1px solid #dfe3ec}.muted{color:#5d6576}.note{border-left:3px solid #000;background:#f4f4f4;padding:8px 10px;margin:12px 0}
 </style></head><body><div class="brand"><span class="logo"></span>RoadScope</div>
 <div class="mono" style="margin-top:14px">Compare / generated {{ generated }}</div><h1>Road network comparison</h1>
 <div class="muted">{{ a.code }} {{ a.name }} compared with {{ b.code }} {{ b.name }}</div>

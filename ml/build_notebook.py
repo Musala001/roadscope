@@ -24,7 +24,7 @@ about 5,100 of the South African dashcam frames by Nienaber et al. (Western Cape
 code('''
 SMOKE = True      # True: a few hundred images and one epoch, to prove every step works. False: the real run.
 EPOCHS = 1 if SMOKE else 24
-MAX_TRAIN_HOURS = 0.5 if SMOKE else 9.0   # stop in time to still score and export inside Kaggle's 12-hour limit
+MAX_TRAIN_HOURS = 0.5 if SMOKE else 8.0   # stop in time to still score and export inside Kaggle's 12-hour limit
 RESOLUTION, SEED = 512, 42
 WORK, OUT = "/tmp/roadscope", "/kaggle/working"
 ''')

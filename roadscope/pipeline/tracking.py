@@ -25,6 +25,7 @@ class Obs:
     t: float           # seconds
     box: tuple[float, float, float, float]
     score: float
+    src: int = 1       # 1 the fast model, 2 RoadScope's own, 3 both
 
 
 @dataclass
@@ -122,6 +123,7 @@ class TrackerConfig:
     max_misses: int = 5     # sampled frames a track may go unseen
     min_hits: int = 2       # observations needed to count a pothole
     single_hit_score: float = 0.75  # a pothole seen once is counted only if this confident
+    own_hit_score: float = 0.35     # or if RoadScope's own model saw it: it looks at too few frames to see everything twice
     merge_gap: int = 8      # fragments up to this many samples apart may be merged
 
 
@@ -150,8 +152,8 @@ class Tracker:
             if step - tr.last.step <= self.cfg.merge_gap:
                 tr.carry(step, motion)
         max_d = 0.7 if motion else 1.6  # measured camera motion allows a much tighter match
-        hi = [Obs(step, frame, t, b, s) for b, s in dets if s >= self.cfg.high]
-        lo = [Obs(step, frame, t, b, s) for b, s in dets if self.cfg.high * self.cfg.low_ratio <= s < self.cfg.high]
+        hi = [Obs(step, frame, t, b, s, *src) for b, s, *src in dets if s >= self.cfg.high]
+        lo = [Obs(step, frame, t, b, s, *src) for b, s, *src in dets if self.cfg.high * self.cfg.low_ratio <= s < self.cfg.high]
         pairs, un_t, un_d = self._assign(self.active, hi, max_d)
         for i, j in pairs:
             self.active[i].update(hi[j])
@@ -175,7 +177,8 @@ class Tracker:
         tracks = sorted(self.finished + self.active, key=lambda t: t.obs[0].step)
         tracks = merge_fragments(tracks, self.cfg.merge_gap)
         tracks = merge_nested(tracks)
-        out = [t for t in tracks if t.hits >= self.cfg.min_hits or t.peak >= self.cfg.single_hit_score]
+        out = [t for t in tracks if t.hits >= self.cfg.min_hits or t.peak >= self.cfg.single_hit_score
+               or any(o.src & 2 and o.score >= self.cfg.own_hit_score for o in t.obs)]
         for n, t in enumerate(out, 1):
             t.id = n
         return out
@@ -243,7 +246,7 @@ def run(samples: list[dict], cfg: TrackerConfig) -> list[Track]:
     """samples: [{step, frame, t, dets: [[x,y,w,h,score], ...]}] in time order."""
     tr = Tracker(cfg)
     for s in samples:
-        tr.step(s["step"], s["frame"], s["t"], [((d[0], d[1], d[2], d[3]), d[4]) for d in s["dets"]], s.get("m"))
+        tr.step(s["step"], s["frame"], s["t"], [((d[0], d[1], d[2], d[3]), *d[4:]) for d in s["dets"]], s.get("m"))
     return tr.result()
 
 

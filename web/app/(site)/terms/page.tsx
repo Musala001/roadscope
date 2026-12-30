@@ -4,11 +4,10 @@ export const metadata = { title: "Terms of use (draft)", robots: { index: false 
 
 export default function Terms() {
   return (
-    <section style={{ borderBottom: 0 }}>
-      <div className="prose">
-        <div className="eyebrow">Terms</div>
-        <h1 className="s-h2" style={{ fontSize: 34, marginTop: 14 }}>Terms of use</h1>
+    <section className="read">
+      <h1>Terms of use</h1>
         <div className="draft-flag"><TriangleAlert size={14} />Draft for legal review before launch.</div>
+      <div className="prose">
 
         <h2>What RoadScope is</h2>
         <p>RoadScope is a tool that suggests where potholes may be in road video. Its detections are produced by automated models and can be wrong: it can miss potholes and can flag things that are not potholes. Every detection must be checked by a person before it is used for any decision.</p>
@@ -24,10 +23,10 @@ export default function Terms() {
         </ul>
 
         <h2>Availability and data</h2>
-        <p>RoadScope is provided as it is, without a guarantee that it will always be available. On shared installations, workspaces are deleted after 7 days, and access is lost if cookies are cleared. Keep your own copies of any reports you need.</p>
+        <p>RoadScope is provided as it is, without a guarantee that it will always be available. Surveys are stored only in your browser and are lost if you clear this site’s data or change device. Processing runs on a limited free allowance and may stop when it is used up. Keep your own copies of any reports you need.</p>
 
         <h2>Third-party components</h2>
-        <p>RoadScope uses open-source models and software under their own licences, including RF-DETR (Apache-2.0), SAM 2.1 (Apache-2.0), and Pothole RF-DETR Nano by Infra Intelligence (Apache-2.0), trained on images from the RDD2022 dataset (CC BY-SA 4.0) and the Hazels Space road damage dataset (CC BY 4.0). Maps are provided by Google under Google’s terms.</p>
+        <p>RoadScope uses open-source models and software under their own licences, including YOLO26 by Ultralytics (AGPL-3.0), the YOLO26 pothole model from <a href="https://github.com/sushant758/Pothole-Detection-Project">Pothole-Detection-Project</a> by sushant758 (AGPL-3.0), RF-DETR by Roboflow (Apache-2.0), OpenCV (Apache-2.0) and ONNX Runtime (MIT). Maps are provided by Google under Google’s terms.</p>
       </div>
     </section>
   );

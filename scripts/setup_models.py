@@ -7,11 +7,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from roadscope.config import settings  # noqa: E402
-from roadscope.ml import detector, privacy, segmenter  # noqa: E402
+from roadscope.ml import detector, live, privacy  # noqa: E402
 
 
 def main():
     for mid in [settings.detector] + [m for m in sys.argv[1:]]:
+        info = detector.model_info(mid)
+        if info["kind"] == "duo":
+            print("live:", live.fetch("pothole"), live.fetch("private"))
+            for name, w, h in [("pothole", 576, 320), ("private", 640, 384)]:  # the two shapes the website uses
+                live.cut(name, w, h), live.cut(name, h, w)
+            mid = info["second"]
         print("detector:", mid, "->", detector.export_onnx(mid))
     if not privacy.MODEL.exists():
         import json
@@ -22,7 +28,6 @@ def main():
         names = m.class_names
         (privacy.MODEL.parent / "classes.json").write_text(json.dumps(names if isinstance(names, dict) else dict(enumerate(names))))
     print("privacy:", privacy.MODEL)
-    print("sam:", segmenter.model_files())
 
 
 if __name__ == "__main__":

@@ -13,11 +13,11 @@ from fastapi.testclient import TestClient
 
 from roadscope import db, storage, worker
 from roadscope.api import app
-from roadscope.config import settings
 from roadscope.ml.detector import onnx_path
 
 TILE = Path(__file__).resolve().parents[1] / "fixtures" / "external" / "tile1.jpg"
-pytestmark = pytest.mark.skipif(not TILE.exists() or not onnx_path(settings.detector).exists(),
+OLD_MODEL = "preview-rfdetr-small-rdd2022"
+pytestmark = pytest.mark.skipif(not TILE.exists() or not onnx_path(OLD_MODEL).exists(),
                                 reason="fixture or model files missing")
 
 
@@ -39,6 +39,8 @@ def test_video_pipeline_end_to_end(tmp_path):
     make_clip(clip)
     with TestClient(app) as c:
         sid = c.post("/api/surveys", json={"name": "pipeline e2e", "original_policy": "30d"}).json()["id"]
+        # the clip shows a manhole cover: only the older model takes it for a pothole, which this mechanics test needs
+        db.get().execute("UPDATE surveys SET model_id=?, sensitivity=0.35 WHERE id=?", (OLD_MODEL, sid))
         size = clip.stat().st_size
         up = c.post("/api/uploads", json={"survey_id": sid, "kind": "video", "filename": "forward.mp4", "size": size}).json()
         assert c.put(f"/api/uploads/{up['upload_id']}?offset=0", content=clip.read_bytes()).status_code == 200

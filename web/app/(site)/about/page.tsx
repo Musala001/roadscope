@@ -1,33 +1,38 @@
-export const metadata = { title: "About", description: "What RoadScope is building, how we work, and what we can and cannot measure." };
+import { FIGURES } from "../figures";
+
+export const metadata = { title: "About", description: "What RoadScope does, how it finds potholes, and what it can't do." };
+const shown = [FIGURES.joburg, FIGURES.cost, FIGURES.unassigned];
 
 export default function About() {
   return (
-    <section style={{ borderBottom: 0 }}>
+    <section className="read">
+      <h1>A drive in. Every pothole it can find, out.</h1>
       <div className="prose">
-        <div className="eyebrow">About</div>
-        <h1 className="s-h2" style={{ fontSize: 38, marginTop: 14 }}>Evidence for road teams, from ordinary video.</h1>
+        <h2>What it does</h2>
+        <p>Film a road from a moving vehicle and give RoadScope the video. It marks potholes while the video plays, follows each one so it is counted once, and keeps the frame where it is clearest. You confirm or dismiss each one, then export the list as a PDF or a spreadsheet. Add a GPS track from the same drive and they go on a map.</p>
 
-        <h2>What we are building and why</h2>
-        <p>RoadScope turns road video into a pothole survey. You record a drive with a forward-facing camera and upload it. RoadScope finds the potholes, follows each one across the frames so it is counted once, and shows it on the frame where it is clearest. A person then confirms or dismisses each detection, and the result becomes a report.</p>
-        <p>We are starting with South African roads, because the network is large, reporting depends heavily on the public, and repairs get more expensive the longer damage waits.</p>
+        <h2>How it finds them</h2>
+        <p>Two models work together. A small, quick one looks at the road several times a second and is good at the potholes close to you. A larger one, which we trained on road images that include South African dashcam footage, is good at the small ones further away, and looks at as many frames as the computer can manage.</p>
+        <p>On 1,835 South African test images it had never seen, our larger model found 56% of the marked potholes, and 74% of what it flagged was right. That was measured on single images. We have not yet measured the two models together, or the count for a whole video.</p>
 
-        <h2>How we work</h2>
+        <h2>What it can’t do</h2>
         <ul>
-          <li><strong>Real data only.</strong> Every number, outline and pin comes from an uploaded video, a track, a scan, or something a user typed. Nothing is simulated, and a failed run never shows as “0 potholes”.</li>
-          <li><strong>A person makes the final decision.</strong> Detections are suggestions until someone reviews them. Dismissed detections leave the totals and the reports.</li>
-          <li><strong>Every measurement shows where it came from.</strong> If something was not measured, it shows “—”.</li>
+          <li><strong>It misses some and gets some wrong.</strong> Patches, shadows and wet road can fool it, so a person checks every result.</li>
+          <li><strong>Video can’t measure depth.</strong> Depth and volume appear only when they come from a LiDAR scan.</li>
+          <li><strong>A slow computer looks less often.</strong> Analysis keeps up with the video by checking fewer frames, so more can be missed.</li>
         </ul>
 
-        <h2>What we cannot do yet</h2>
-        <ul>
-          <li><strong>No depth or volume from video.</strong> A single camera cannot measure depth reliably, so depth, volume and the depth profile need a LiDAR scan.</li>
-          <li><strong>No size from video yet.</strong> Length, width and area from video need a calibrated camera, and we will only show them once we have measured how accurate they are.</li>
-          <li><strong>Results depend on the footage.</strong> Light, rain, glare, speed, camera angle and image quality all affect what the model finds. It can miss potholes, and it can mistake patches, shadows, manholes or wet road for potholes.</li>
-          <li><strong>The current model is a preview.</strong> RoadScope currently uses a publicly available model trained on international road images. We have not yet evaluated it on a South African test set, so we do not publish accuracy figures for it.</li>
-        </ul>
+        <h2>Why South Africa</h2>
+        <p>Most potholes are only known about if somebody reports them. A camera on a vehicle sees the whole route.</p>
+        <dl className="facts">
+          {shown.map((f) => <div key={f.id}><dt>{f.big}</dt><dd>{f.text}<a href={f.url} target="_blank" rel="noopener noreferrer">{f.source}, {f.date}</a></dd></div>)}
+        </dl>
 
         <h2>Privacy</h2>
-        <p>Road video shows people and vehicles. RoadScope blurs every person and vehicle it detects, which covers faces and number plates, in every image it stores or shows, including report images. Original videos are stored encrypted, are never shown to anyone, and are deleted after 30 days by default, or straight after processing if you choose. Details are in the <a href="/privacy">privacy notice</a>.</p>
+        <p>People and vehicles are blurred in every image RoadScope saves. The <a href="/privacy">privacy notice</a> has the details.</p>
+
+        <h2>Built with</h2>
+        <p>The quick model is a YOLO26 network trained by <a href="https://github.com/sushant758/Pothole-Detection-Project" target="_blank" rel="noopener noreferrer">sushant758</a> (AGPL-3.0). Ours is based on RF-DETR by Roboflow (Apache-2.0). Full credits are in the <a href="/terms">terms</a>.</p>
       </div>
     </section>
   );

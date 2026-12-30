@@ -23,7 +23,7 @@ def run(job_row: dict) -> None:
     meta = s["video_meta"]
     step = max(1, round(meta["fps"] / video.settings.sample_fps))
     if len(samples) > 1:
-        step = samples[1]["frame"] - samples[0]["frame"]
+        step = min(b["frame"] - a["frame"] for a, b in zip(samples, samples[1:]))  # some samples may have been skipped to keep up
     job = video.Job(job_row)
     job.update(stage="Re-counting potholes", state="running", progress=0.05)
     info = dict(job_row.get("info") or {})

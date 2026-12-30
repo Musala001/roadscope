@@ -1,0 +1,10 @@
+node_modules
+.next
+.vercel
+.env*
+models
+tests
+tsconfig.tsbuildinfo
+public/ort
+public/live
+public/opencv.js

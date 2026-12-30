@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Lidar, Pothole, Survey } from "@/lib/api";
+import { toggleFull } from "./CameraView";
 import { api } from "@/lib/api";
 
 interface Header {
@@ -16,7 +17,7 @@ interface Header {
 
 const EXAG = 6;          // vertical exaggeration so centimetre depressions are visible
 const LO = -80, HI = 20; // legend range in mm (as designed); colours clamp outside it
-const RAMP = ["#5b3fd1", "#8f6df2", "#ae98ff", "#7fb2f0", "#64d6c8", "#79e8c0", "#d9f5a2"];
+const RAMP = ["#ffffff", "#d0d0d0", "#a2a2a2", "#7a7a7a", "#5c5c5c", "#474747", "#383838"]; // deep is bright: the holes are what matters
 
 function rampColor(mm: number, out: THREE.Color) {
   const t = Math.min(1, Math.max(0, (mm - LO) / (HI - LO)));
@@ -40,7 +41,7 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
     const el = host.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0x0a1019);
+    renderer.setClearColor(0x000000);
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
@@ -108,14 +109,14 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
       };
       for (const cand of h.candidates) {
         const sel = h.outline && cand.xy[0] === 0 && cand.xy[1] === 0;
-        const v = loop(cand.outline, sel || cand.linked_to === h.pothole ? 0xc1aeff : cand.linked_to ? 0xf7d58d : 0x79e8c0);
+        const v = loop(cand.outline, sel || cand.linked_to === h.pothole ? 0xffffff : cand.linked_to ? 0xc8c8c8 : 0x8c8c8c);
         const top = v.reduce((a, b) => (b.z < a.z ? b : a), v[0]);
         anchors.push({ key: cand.id, text: cand.linked_to || `Scan ${cand.depth_mm.toFixed(0)} mm`, kind: cand.linked_to === h.pothole ? "sel" : cand.linked_to ? "other" : "cand", p: top.clone().add(new THREE.Vector3(0, 0.1, 0)) });
       }
       if (h.section) {
         const a = new THREE.Vector3(h.section.a[0], heightAt(h.section.a[0], h.section.a[1]), -h.section.a[1]);
         const b = new THREE.Vector3(h.section.b[0], heightAt(h.section.b[0], h.section.b[1]), -h.section.b[1]);
-        const dash = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: 0xf1f3fa, dashSize: 0.04, gapSize: 0.03 }));
+        const dash = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, b]), new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.04, gapSize: 0.03 }));
         dash.computeLineDistances();
         scene.add(dash);
         anchors.push({ key: "A", text: "A", kind: "ab", p: a }, { key: "A2", text: "A′", kind: "ab", p: b });
@@ -142,7 +143,7 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
     try { await api(`/potholes/${pothole.id}/lidar-link`, { method: "POST", json: { candidate_id: cid } }); window.location.reload(); }
     catch (e) { setErr((e as Error).message); }
   };
-  const fullscreen = () => { const v = host.current?.closest(".view") as HTMLElement | null; if (document.fullscreenElement) document.exitFullscreen(); else v?.requestFullscreen?.(); };
+  const fullscreen = () => toggleFull(host.current?.closest(".view") as HTMLElement | null);
   const al = lidar.alignment as { message?: string; reason?: string } | null;
 
   return (
@@ -150,48 +151,47 @@ export default function LidarViewer({ survey, lidar, pothole }: { survey: Survey
       <div ref={host} style={{ position: "absolute", inset: 0 }} aria-label="3D point cloud" />
       {labels.map((l) => (
         <div key={l.key} className="ov ov-chip" style={{ left: l.x, top: l.y, transform: "translate(-50%, -120%)", pointerEvents: "none",
-          color: l.kind === "sel" ? "var(--text)" : l.kind === "other" ? "var(--mod)" : l.kind === "ab" ? "var(--text)" : "var(--low)",
-          borderColor: l.kind === "sel" ? "var(--text)" : undefined, padding: l.kind === "ab" ? "3px 6px" : undefined }}>{l.text}</div>
+          ...(l.kind === "sel" ? { background: "#fff", color: "#000", fontWeight: 800 } : {}), padding: l.kind === "ab" ? "3px 6px" : undefined }}>{l.text}</div>
       ))}
-      <div className="ov ov-legend" style={{ background: "var(--lidar-panel)" }}>
-        <span><i style={{ background: "var(--low)" }} />LiDAR {lidar.status === "ready" ? "returns" : ""}</span>
-        <span><i style={{ background: "#c1aeff" }} />Pothole boundaries</span>
+      <div className="ov ov-legend">
+        <span>LiDAR returns</span>
+        <span className="second"><i className="line" />Pothole boundaries</span>
       </div>
-      <div className="ov" style={{ right: 18, top: 14, width: 58, height: 46, background: "var(--lidar-panel)" }} aria-hidden>
+      <div className="ov ov-axes" aria-hidden>
         <svg width="58" height="46" viewBox="-29 -23 58 46">
-          {([["x", "#ffac85"], ["y", "#79e8c0"], ["z", "#ae98ff"]] as const).map(([k, c]) => (
+          {([["x", "#8c8c8c"], ["y", "#c8c8c8"], ["z", "#fff"]] as const).map(([k, c]) => (
             <g key={k}><line x1="0" y1="4" x2={axes[k][0]} y2={axes[k][1] + 4} stroke={c} strokeWidth="1.4" />
-              <text x={axes[k][0] * 1.25} y={axes[k][1] * 1.25 + 7} fontSize="8" fill={c} textAnchor="middle" fontFamily="JetBrains Mono">{k}</text></g>
+              <text x={axes[k][0] * 1.25} y={axes[k][1] * 1.25 + 7} fontSize="10" fill={c} textAnchor="middle">{k}</text></g>
           ))}
         </svg>
       </div>
-      <div className="ov" style={{ left: 14, bottom: 46, padding: "9px 12px", background: "var(--lidar-panel)", width: 182 }}>
-        <div className="label" style={{ color: "var(--text)" }}>Relative elevation</div>
-        <div style={{ height: 6, borderRadius: 3, marginTop: 8, background: `linear-gradient(90deg, ${RAMP.join(",")})` }} />
-        <div className="label" style={{ display: "flex", justifyContent: "space-between", marginTop: 6, color: "var(--text-2)" }}><span>{LO} mm</span><span>0</span><span>+{HI} mm</span></div>
+      <div className="ov ov-scale">
+        <div className="label">Relative elevation</div>
+        <div className="ramp" style={{ background: `linear-gradient(90deg, ${RAMP.join(",")})` }} />
+        <div className="label ends"><span>{LO} mm</span><span>0</span><span>+{HI} mm</span></div>
       </div>
       <div className="ov ov-zoom" role="group" aria-label="Zoom">
-        <button onClick={() => ctl.current?.zoom(1.25)} aria-label="Zoom in"><Plus size={16} /></button>
-        <button onClick={() => ctl.current?.zoom(0.8)} aria-label="Zoom out"><Minus size={16} /></button>
-        <button onClick={fullscreen} aria-label="Full screen"><Maximize size={14} /></button>
+        <button onClick={() => ctl.current?.zoom(1.25)} aria-label="Zoom in"><Plus size={20} /></button>
+        <button onClick={() => ctl.current?.zoom(0.8)} aria-label="Zoom out"><Minus size={20} /></button>
+        <button onClick={fullscreen} aria-label="Full screen"><Maximize size={20} /></button>
       </div>
-      <div className="ov ov-chip ov-hint" style={{ background: "var(--lidar-panel)" }}>Drag to orbit<span className="cap-sep">·</span>Scroll to zoom<span className="cap-sep">·</span>Height ×{EXAG}</div>
+      <div className="ov ov-chip ov-hint">Drag to orbit<span className="cap-sep">·</span>Scroll to zoom<span className="cap-sep">·</span>Height ×{EXAG}</div>
       {pothole && hdr && !survey.is_example && (
-        <div style={{ position: "absolute", left: 14, top: 76, zIndex: 6 }}>
-          <button className="btn sm" style={{ background: "var(--lidar-panel)" }} onClick={() => setLinkOpen((v) => !v)}><Link2 size={12} />{pothole.measurement?.candidate_id ? `Linked to scan · ${pothole.measurement.link}` : "Link to a scan depression"}</button>
+        <div className="ov-link">
+          <button className="btn sm" onClick={() => setLinkOpen((v) => !v)}><Link2 size={16} />{pothole.measurement?.candidate_id ? `Linked to scan · ${pothole.measurement.link}` : "Link to a scan depression"}</button>
           {linkOpen && (
-            <div className="menu" style={{ top: 32, left: 0, width: 280, maxHeight: 260, overflow: "auto" }}>
+            <div className="menu" style={{ top: 42, left: 0, width: 280, maxHeight: 260, overflow: "auto" }}>
               <span className="label">Depressions found in the scan</span>
-              {hdr.all_candidates.length === 0 && <div className="hint" style={{ padding: "4px 9px" }}>None found.</div>}
+              {hdr.all_candidates.length === 0 && <div className="hint" style={{ padding: "4px 12px" }}>None found.</div>}
               {hdr.all_candidates.map((c) => (
                 <button key={c.id} onClick={() => link(c.id)}>{c.depth_mm.toFixed(0)} mm · {c.volume_l.toFixed(1)} L{c.linked_to && <span className="faint" style={{ marginLeft: "auto" }}>{c.linked_to}</span>}</button>
               ))}
-              {pothole.measurement?.candidate_id && <button onClick={() => link(null)}><Unlink size={12} />Remove link</button>}
+              {pothole.measurement?.candidate_id && <button onClick={() => link(null)}><Unlink size={16} />Remove link</button>}
             </div>
           )}
         </div>
       )}
-      {al?.message && !pothole?.measurement && <div className="ov" style={{ left: "50%", top: 14, transform: "translateX(-50%)", padding: "8px 12px", maxWidth: 420, fontSize: 11.5, color: "var(--text-2)", background: "var(--lidar-panel)" }}>{al.message}</div>}
+      {al?.message && !pothole?.measurement && <div className="ov" style={{ left: "50%", top: 14, transform: "translateX(-50%)", padding: "10px 14px", maxWidth: 420, fontSize: 14 }}>{al.message}</div>}
       {err && <div className="state"><div className="state-box"><h3>Could not show the point cloud</h3><p>{err}</p></div></div>}
       {hdr && <span className="sr-only">{hdr.points_sent} of {hdr.points_in_window} points shown</span>}
     </>

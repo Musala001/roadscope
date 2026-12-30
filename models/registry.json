@@ -1,5 +1,40 @@
 {
   "_comment": "Pick the active detector with ROADSCOPE_DETECTOR in .env. Adding a model = one entry here. default_sensitivity is the score a detection needs to start a pothole in new surveys.",
+  "roadscope-live": {
+    "label": "RoadScope live",
+    "description": "Two models together: a small YOLO26 network on every analysed frame, and RoadScope's own RF-DETR on as many frames as time allows.",
+    "kind": "duo",
+    "second": "roadscope-rfdetr-small",
+    "second_sensitivity": 0.35,
+    "pothole_class": 0,
+    "class_names": [
+      "pothole"
+    ],
+    "default_sensitivity": 0.3,
+    "weights_licence": "YOLO26 nano: AGPL-3.0. RoadScope RF-DETR: Apache-2.0",
+    "data_licence": "See DECISIONS.md, section 14",
+    "credit": "Models: YOLO26 nano for potholes by sushant758 (Pothole-Detection-Project, Ultralytics YOLO, AGPL-3.0) and RoadScope RF-DETR Small, trained by RoadScope on Kaggle (based on RF-DETR by Roboflow, Apache-2.0).",
+    "source_url": "https://github.com/sushant758/Pothole-Detection-Project"
+  },
+  "roadscope-rfdetr-small": {
+    "label": "RoadScope RF-DETR",
+    "description": "RF-DETR Small trained by RoadScope on Kaggle, 29 Dec 2026.",
+    "kind": "rfdetr-onnx",
+    "local_file": "data/kaggle-full/model.onnx",
+    "sha256": "ace5665349699fa035fea7ae56efebeaeab65519dbb041ce66b8620f7a632050",
+    "resolution": 512,
+    "class_names": [
+      "pothole",
+      "manhole",
+      "speedbump"
+    ],
+    "pothole_class": 0,
+    "default_sensitivity": 0.35,
+    "weights_licence": "Apache-2.0",
+    "data_licence": "See DECISIONS.md, section 14",
+    "credit": "Model: RoadScope RF-DETR Small, trained by RoadScope on Kaggle, based on RF-DETR by Roboflow (Apache-2.0).",
+    "source_url": "https://www.kaggle.com/code/musalandouvhada/roadscope-pothole-training"
+  },
   "preview-pothole-rfdetr-nano": {
     "label": "Preview model",
     "description": "RF-DETR Nano fine-tuned on potholes by Infra Intelligence (Hugging Face). Not trained by RoadScope.",

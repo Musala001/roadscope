@@ -1,18 +1,24 @@
 "use client";
-import { Image as ImageIcon, Maximize, Minus, Plus } from "lucide-react";
+import { Maximize, Minus, Plus } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Grade, Pothole, Survey } from "@/lib/api";
+import type { Pothole, Survey } from "@/lib/api";
 import { fmtCoord, fmtTime, locLabel } from "@/lib/format";
 
-const SEV_STROKE: Record<Grade, string> = { high: "#ffac85", moderate: "#f7d58d", low: "#79e8c0", ungraded: "#9eaac0" };
+/** On phones without element full screen (iPhone) the view itself is stretched over the page. */
+export function toggleFull(el: HTMLElement | null) {
+  if (!el) return;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if (el.requestFullscreen) el.requestFullscreen().catch(() => el.classList.toggle("full"));
+  else el.classList.toggle("full");
+}
 export interface Layers { outlines: boolean; labels: boolean; others: boolean }
 
 function poly(points: [number, number][]) {
   return points.map((p) => p.join(",")).join(" ");
 }
 
-export function CameraView({ survey, pothole, all, onSelect, layers }: {
-  survey: Survey; pothole: Pothole; all: { code: string; id: string; grade: Grade }[]; onSelect: (code: string) => void; layers: Layers;
+export function CameraView({ pothole, onSelect, layers }: {
+  pothole: Pothole; onSelect: (code: string) => void; layers: Layers;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 1000, h: 451 });
@@ -20,6 +26,8 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number } | null>(null);
+  const touches = useRef(new Map<number, [number, number]>());
+  const [close, setClose] = useState(false); // zoomed in by hand: one finger then moves the picture instead of the page
   const fw = pothole.frame_w, fh = pothole.frame_h;
 
   useLayoutEffect(() => {
@@ -43,6 +51,7 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
     const cover = Math.max(size.w / fw, size.h / fh);
     const [bx, by, bw, bh] = pothole.box;
     const s = Math.min(cover * 1.0, Math.max(size.w / fw, (size.h * 0.32) / Math.max(bh, 1)));
+    setClose(false);
     setView(clamp(s, size.w / 2 - (bx + bw / 2) * s, size.h / 2 - (by + bh / 2) * s));
   }, [size, fw, fh, pothole.box, clamp]);
 
@@ -50,6 +59,7 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
   useEffect(() => { setLoaded(false); setFailed(false); }, [pothole.frame_url]);
 
   const zoom = (f: number, cx = size.w / 2, cy = size.h / 2) => {
+    setClose(f > 1 || close);
     setView((v) => {
       const min = Math.min(size.w / fw, size.h / fh);
       const s = Math.max(min, Math.min(v.s * f, 6));
@@ -62,36 +72,39 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
     zoom(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX - r.left, e.clientY - r.top);
   };
   const onDown = (e: React.PointerEvent) => {
-    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+    touches.current.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.current.size > 1) { drag.current = null; return; }
+    if (e.pointerType === "mouse") (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     drag.current = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
   };
   const onMove = (e: React.PointerEvent) => {
+    const t = touches.current, before = t.get(e.pointerId);
+    if (before && t.size === 2) { // pinch
+      const [other] = [...t.entries()].filter(([id]) => id !== e.pointerId).map(([, p]) => p), r = wrap.current!.getBoundingClientRect();
+      const far = (p: number[]) => Math.hypot(p[0] - other[0], p[1] - other[1]);
+      t.set(e.pointerId, [e.clientX, e.clientY]);
+      zoom(far([e.clientX, e.clientY]) / Math.max(1, far(before)), (e.clientX + other[0]) / 2 - r.left, (e.clientY + other[1]) / 2 - r.top);
+      return;
+    }
     if (!drag.current) return;
     const d = drag.current;
     setView((v) => clamp(v.s, d.vx + e.clientX - d.x, d.vy + e.clientY - d.y));
   };
-  const onUp = () => { drag.current = null; };
-  const fullscreen = () => {
-    const el = wrap.current?.closest(".view") as HTMLElement | null;
-    if (!el) return;
-    if (document.fullscreenElement) document.exitFullscreen();
-    else el.requestFullscreen?.();
-  };
+  const onUp = (e: React.PointerEvent) => { touches.current.delete(e.pointerId); drag.current = null; };
+  const fullscreen = () => toggleFull(wrap.current?.closest(".view") as HTMLElement | null);
 
-  const sw = 2 / view.s;  // keep strokes 2 px on screen
-  const fs = 10 / view.s;
+  const u = 1 / view.s, wide = (t: string) => t.length * 8 + 16; // sizes in screen pixels, whatever the zoom
   const others = layers.others ? (pothole.others_in_frame || []) : [];
-  const gradeOf = (code: string) => all.find((a) => a.code === code)?.grade || "ungraded";
   const [bx, by, bw, bh] = pothole.box;
-  // callout placed up-right of the pothole, kept inside the frame
-  const calloutX = Math.min(bx + bw + 40 / view.s, fw - 80 / view.s);
-  const calloutY = Math.max(by - 34 / view.s, 6 / view.s);
-  const anchor = pothole.outline ? pothole.outline.reduce((a, p) => (p[1] < a[1] ? p : a), pothole.outline[0]) : [bx + bw * 0.6, by];
+  // white corners round the chosen pothole, with its number on top
+  const L = Math.max(10 * u, Math.min(bw * 0.24, 26 * u)), pad = 9 * u;
+  const corners = [[bx - pad, by - pad, 1, 1], [bx + bw + pad, by - pad, -1, 1], [bx - pad, by + bh + pad, 1, -1], [bx + bw + pad, by + bh + pad, -1, -1]].map(([x, y, a, b]) => [Math.max(2 * u, Math.min(fw - 2 * u, x)), Math.max(2 * u, Math.min(fh - 2 * u, y)), a, b]).map(([x, y, a, b]) => `M${x + a * L} ${y}H${x}V${y + b * Math.min(L, bh * 0.45 + pad)}`).join("");
+  const tagX = Math.max(4 * u, Math.min(bx - pad, fw - (wide(pothole.code) + 4) * u)), tagY = by - pad - 34 * u < 0 ? by + bh + pad + 6 * u : by - pad - 34 * u;
 
   return (
     <>
       <div ref={wrap} className={`frame-wrap${drag.current ? " drag" : ""}`} onWheel={onWheel} onPointerDown={onDown} onPointerMove={onMove}
-        onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={home} role="img"
+        onPointerUp={onUp} onPointerCancel={onUp} onDoubleClick={home} role="img" style={{ touchAction: close ? "none" : "pan-y" }}
         aria-label={`Video frame at ${fmtTime(pothole.t_best)} with pothole ${pothole.code} outlined`}>
         {pothole.frame_url && !failed && (
           <div className="frame-stage" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`, width: fw, height: fh }}>
@@ -99,33 +112,25 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
             {loaded && (
               <svg viewBox={`0 0 ${fw} ${fh}`} width={fw} height={fh}>
                 {others.map((o) => {
-                  const g = gradeOf(o.code);
-                  const [ox, oy, ow, oh] = o.box;
+                  const [ox, oy, ow, oh] = o.box, no = o.code.replace(/^PH-0*/, ""), nw = no.length * 8 + 13, tx = Math.min(ox + ow / 2 - (nw * u) / 2, fw - nw * u); // number only: the full code would cover its neighbours
                   return (
                     <g key={o.code} style={{ cursor: "pointer" }} onClick={(e) => { e.stopPropagation(); onSelect(o.code); }}>
-                      {layers.outlines && (o.outline
-                        ? <polygon points={poly(o.outline)} fill={`${SEV_STROKE[g]}26`} stroke={SEV_STROKE[g]} strokeWidth={sw} />
-                        : <rect x={ox} y={oy} width={ow} height={oh} rx={4 / view.s} fill="none" stroke={SEV_STROKE[g]} strokeWidth={sw} strokeDasharray={`${5 / view.s} ${4 / view.s}`} />)}
+                      {layers.outlines && [["#000", 3.6], ["#fff", 1.4]].map(([c, n]) => (o.outline
+                        ? <polygon key={c} points={poly(o.outline)} fill="transparent" stroke={c as string} strokeOpacity={c === "#000" ? 0.5 : 0.85} strokeWidth={(n as number) * u} />
+                        : <rect key={c} x={ox} y={oy} width={ow} height={oh} fill="transparent" stroke={c as string} strokeOpacity={c === "#000" ? 0.5 : 0.85} strokeWidth={(n as number) * u} strokeDasharray={`${6 * u} ${5 * u}`} />))}
                       {layers.labels && (
-                        <g transform={`translate(${ox + ow + 8 / view.s}, ${oy - 6 / view.s})`}>
-                          <rect width={(o.code.length * 6.2 + 12) / view.s} height={17 / view.s} y={-12 / view.s} rx={3 / view.s} fill="rgba(17,24,37,.92)" stroke={SEV_STROKE[g]} strokeWidth={1 / view.s} />
-                          <text x={6 / view.s} y={0} fontSize={fs * 0.92} fill={SEV_STROKE[g]} fontFamily="JetBrains Mono, monospace">{o.code}</text>
+                        <g transform={`translate(${Math.max(0, tx)}, ${oy - 27 * u < 0 ? oy + oh + 5 * u : oy - 27 * u}) scale(${u})`}>
+                          <rect width={nw} height={22} fill="#000" /><text x={6.5} y={15.8} fontSize={13} fontWeight={700} fill="#fff">{no}</text>
                         </g>
                       )}
                     </g>
                   );
                 })}
-                {layers.outlines && (pothole.outline
-                  ? <polygon points={poly(pothole.outline)} fill="rgba(193,174,255,.22)" stroke="#c1aeff" strokeWidth={sw} />
-                  : <rect x={bx} y={by} width={bw} height={bh} rx={4 / view.s} fill="none" stroke="#c1aeff" strokeWidth={sw} strokeDasharray={`${5 / view.s} ${4 / view.s}`} />)}
+                {layers.outlines && pothole.outline && <><polygon points={poly(pothole.outline)} fill="rgba(255,255,255,.16)" stroke="#000" strokeOpacity={0.55} strokeWidth={5.5 * u} /><polygon points={poly(pothole.outline)} fill="none" stroke="#fff" strokeWidth={2.4 * u} /></>}
+                {layers.outlines && <><path d={corners} fill="none" stroke="#000" strokeOpacity={0.55} strokeWidth={6 * u} /><path d={corners} fill="none" stroke="#fff" strokeWidth={3 * u} /></>}
                 {layers.labels && (
-                  <g>
-                    <line x1={anchor[0]} y1={anchor[1]} x2={calloutX + 10 / view.s} y2={calloutY + 24 / view.s} stroke="#c1aeff" strokeWidth={1.2 / view.s} />
-                    <g transform={`translate(${calloutX}, ${calloutY})`}>
-                      <rect width={(pothole.code.length * 6.4 + 34) / view.s} height={25 / view.s} rx={4 / view.s} fill="#121824" stroke="#f1f3fa" strokeWidth={1 / view.s} />
-                      <circle cx={11 / view.s} cy={12.5 / view.s} r={2.6 / view.s} fill="#f1f3fa" />
-                      <text x={20 / view.s} y={16.5 / view.s} fontSize={fs} fill="#f1f3fa" fontFamily="JetBrains Mono, monospace">{pothole.code}</text>
-                    </g>
+                  <g transform={`translate(${tagX}, ${tagY}) scale(${u})`}>
+                    <rect width={wide(pothole.code) + 4} height={28} fill="#fff" /><text x={10} y={19.5} fontSize={14.5} fontWeight={800} fill="#000">{pothole.code}</text>
                   </g>
                 )}
               </svg>
@@ -133,18 +138,17 @@ export function CameraView({ survey, pothole, all, onSelect, layers }: {
           </div>
         )}
         {(failed || !pothole.frame_url) && (
-          <div className="state"><div className="state-box"><div className="state-icon"><ImageIcon size={18} /></div>
-            <h3>Frame unavailable</h3><p>The saved frame for {pothole.code} could not be loaded.</p></div></div>
+          <div className="state"><div className="state-box"><h3>Frame unavailable</h3><p>The saved frame for {pothole.code} could not be loaded.</p></div></div>
         )}
       </div>
       <div className="ov ov-legend">
-        <span><i />Video frame · {fmtTime(pothole.t_best)}</span>
-        <span><i style={{ background: "#c1aeff" }} />{pothole.outline ? "Pothole boundaries" : "Detection box (outline not reliable)"}</span>
+        <span>{fmtTime(pothole.t_best)}</span>
+        {!pothole.outline && <span className="label second">No reliable outline, box only</span>}
       </div>
       <div className="ov ov-zoom" role="group" aria-label="Zoom">
-        <button onClick={() => zoom(1.25)} aria-label="Zoom in"><Plus size={16} /></button>
-        <button onClick={() => zoom(0.8)} aria-label="Zoom out"><Minus size={16} /></button>
-        <button onClick={fullscreen} aria-label="Full screen"><Maximize size={14} /></button>
+        <button onClick={() => zoom(1.25)} aria-label="Zoom in"><Plus size={20} /></button>
+        <button onClick={() => zoom(0.8)} aria-label="Zoom out"><Minus size={20} /></button>
+        <button onClick={fullscreen} aria-label="Full screen"><Maximize size={20} /></button>
       </div>
     </>
   );

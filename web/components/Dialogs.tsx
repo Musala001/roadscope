@@ -1,5 +1,5 @@
 "use client";
-import { UploadCloud, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useRef, useState } from "react";
 import type { Survey } from "@/lib/api";
 import { api, uploadFile } from "@/lib/api";
@@ -10,7 +10,7 @@ export function Drawer({ title, onClose, children, foot }: { title: string; onCl
     <>
       <div className="drawer-back" onClick={onClose} />
       <div className="drawer" role="dialog" aria-modal="true" aria-label={title} onKeyDown={(e) => e.key === "Escape" && onClose()}>
-        <div className="drawer-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={16} /></button></div>
+        <div className="drawer-head"><h3>{title}</h3><button className="icon-btn" onClick={onClose} aria-label="Close"><X size={24} /></button></div>
         <div className="drawer-body">{children}</div>
         {foot && <div className="drawer-foot">{foot}</div>}
       </div>
@@ -24,8 +24,7 @@ export function FilePick({ accept, file, setFile, label, hint }: { accept: strin
   return (
     <div className={`drop${over ? " over" : ""}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); const f = e.dataTransfer.files?.[0]; if (f) setFile(f); }}>
-      <UploadCloud size={20} color="var(--accent)" />
-      {file ? <div style={{ color: "var(--text)" }}>{file.name} <span className="faint">· {bytes(file.size)}</span></div> : <div>{label}</div>}
+      {file ? <div>{file.name} <span className="faint">· {bytes(file.size)}</span></div> : <div>{label}</div>}
       <div className="hint">{hint}</div>
       <button type="button" className="btn sm" onClick={() => input.current?.click()}>{file ? "Choose another file" : "Choose file"}</button>
       <input ref={input} type="file" accept={accept} hidden onChange={(e) => setFile(e.target.files?.[0] || null)} />
@@ -54,8 +53,8 @@ export function TrackDialog({ survey, onClose, onDone }: { survey: Survey; onClo
   };
   return (
     <Drawer title={survey.track ? "Location track" : "Add a location track"} onClose={onClose}
-      foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" style={{ height: 34 }} onClick={submit} disabled={busy || (!file && !survey.track)}>{busy ? "Saving…" : "Save"}</button></>}>
-      <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>A track recorded during the same drive (for example by a GPS logger app) places each pothole at the position the vehicle was at when the pothole was seen. RoadScope never guesses positions.</p>
+      foot={<><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" onClick={submit} disabled={busy || (!file && !survey.track)}>{busy ? "Saving…" : "Save"}</button></>}>
+      <p>A track recorded during the same drive (for example by a GPS logger app) places each pothole at the position the vehicle was at when the pothole was seen. RoadScope never guesses positions.</p>
       {survey.track && <div className="banner info" style={{ marginTop: 0 }}>Current track: <b>{survey.track.filename}</b> · {survey.track.points} points</div>}
       <FilePick accept=".gpx,.csv,.srt" file={file} setFile={setFile} label="Drop a GPX, CSV or SRT file" hint="CSV needs time, lat and lon columns. Time can be ISO dates or seconds from the start." />
       <div className="field">
@@ -85,8 +84,8 @@ export function LidarDialog({ survey, onClose, onDone }: { survey: Survey; onClo
   };
   return (
     <Drawer title="Add a point cloud" onClose={() => { abort.current?.abort(); onClose(); }}
-      foot={<><button className="btn" onClick={() => { abort.current?.abort(); onClose(); }}>Cancel</button><button className="btn primary" style={{ height: 34 }} onClick={submit} disabled={!file || busy}>{busy ? "Uploading…" : "Upload and process"}</button></>}>
-      <p className="muted" style={{ margin: 0, lineHeight: 1.55 }}>Any standard LAS or LAZ file of this road: vehicle-mounted, handheld or tripod scanner. RoadScope fits the road surface around each pothole and measures depth, area and volume from the points.</p>
+      foot={<><button className="btn" onClick={() => { abort.current?.abort(); onClose(); }}>Cancel</button><button className="btn primary" onClick={submit} disabled={!file || busy}>{busy ? "Uploading…" : "Upload and process"}</button></>}>
+      <p>Any standard LAS or LAZ file of this road: vehicle-mounted, handheld or tripod scanner. RoadScope fits the road surface around each pothole and measures depth, area and volume from the points.</p>
       <FilePick accept=".las,.laz" file={file} setFile={setFile} label="Drop a LAS or LAZ file" hint="Point density of 1,500 points per m² or more, with noise under 5 mm, is needed for shallow (20 mm) potholes." />
       {busy && file && <div><div className="progress"><i style={{ width: `${(sent / file.size) * 100}%` }} /></div><div className="hint" style={{ marginTop: 6 }}>{bytes(sent)} of {bytes(file.size)}</div></div>}
       {err && <div className="banner error"><b>Upload failed.</b> {err}</div>}
