@@ -235,7 +235,7 @@ The full run (training capped at 8 hours) was started on 29 Dec 2026.
 ## 17. LiDAR on the website, automatic reports, sound (30 Dec 2026)
 
 - **LiDAR runs in the visitor's browser**, with the same Python as the local app: `roadscope/lidar/core.py` and `surface.py`, run by Pyodide 0.27.7 (MPL-2.0). LAZ is unpacked by laz-perf (Apache-2.0). It was missing before because the website has no Python server, and Vercel's functions are too small for scans. Nothing is uploaded.
-- The engine (about 55 MB) is fetched the first time a scan is added, not before. `scripts/prepare-models.mjs` collects it from jsDelivr and PyPI and checks every file against its published checksum. Pyodide stays at 0.27: later versions have no pyproj.
+- The engine (about 60 MB) is fetched the first time a scan is added, not before. `scripts/prepare-models.mjs` collects it from jsDelivr and PyPI and checks every file against its published checksum. The worker downloads the parts with retries and does not start with one missing. Pyodide stays at 0.27: later versions have no pyproj.
 - Limits there: 500 MB and 30 million points. The scan's points are kept on the device in 10 m squares; the original file is not.
 - `web/tests/lidar.test.mjs` compares the browser with the server on two synthetic scans and one real one (612,373 points): the same depressions, and depth within 0.5 mm.
 - A new GPS track or a new count pairs the potholes with the stored scan again (before, the local app dropped the measurements). Links made by hand are kept, except on a local re-count.

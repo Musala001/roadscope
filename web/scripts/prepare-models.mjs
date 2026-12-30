@@ -2,7 +2,7 @@
 //   node scripts/prepare-models.mjs           put every file in place and check it
 //   node scripts/prepare-models.mjs --split   on the owner's computer: cut the models into parts small enough to upload
 import { createHash } from "node:crypto";
-import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -45,6 +45,8 @@ async function lidar() {
     writeFileSync(to, Buffer.from(await r.arrayBuffer()));
     if (!(await good(to))) throw new Error(`${name} does not match its published checksum`);
   }));
+  const names = ["pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", ...files.map((f) => f.url.split("/").pop())];
+  writeFileSync(join(out, "files.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, statSync(join(out, n)).size]))));
   console.log("point cloud engine ready:", files.length, "packages");
 }
 const sha = async (f) => { const h = createHash("sha256"); await pipeline(createReadStream(f), h); return h.digest("hex"); };

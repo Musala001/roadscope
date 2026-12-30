@@ -21,7 +21,7 @@ const nextConfig = {
     const keep = [{ key: "Cache-Control", value: "public, max-age=86400, stale-while-revalidate=2592000" }];
     return [...["/live/:path*", "/ort/:path*", "/opencv.js", "/pdf-fonts/:path*"].map((source) => ({ source, headers: keep })),
       // the Python packages carry their version in their name; our own code beside them does not, so it is always checked
-      ...["/py/:file(.*\\.(?:whl|zip|wasm)|pyodide.*)"].map((source) => ({ source, headers: keep })), {
+      ...["/py/:file(.*\\.(?:whl|zip|wasm)|pyodide.*|laz-perf.js)"].map((source) => ({ source, headers: keep })), {
       source: "/:path*",
       headers: [
         { key: "X-Content-Type-Options", value: "nosniff" },

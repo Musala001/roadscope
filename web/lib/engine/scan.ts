@@ -57,7 +57,7 @@ export async function scan(code: any, tools: Tools, blob: Blob, epsg: number | n
   if (!head.point_count) throw new Error("This scan has no points.");
   if (head.needs_crs) return head;
   let done = 0;
-  hear.say("Reading the scan", 0.05);
+  hear.say("Reading the scan", 0.06);
   for await (const b of records(blob, size, head.point_count, from, packed, tools)) { code.add(b); done += b.length / size; hear.say("Reading the scan", 0.05 + 0.4 * (done / head.point_count)); }
   const span: Record<string, [number, number]> = { Checking: [0.45, 0], Finding: [0.5, 0.3], Measuring: [0.8, 0.12] };
   const { tiles, ...found } = JSON.parse(code.measure((stage: string, part: number) => { const [a, w] = span[stage.split(" ")[0]] || [0.5, 0]; hear.say(stage, a + w * part); }));
