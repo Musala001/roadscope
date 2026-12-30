@@ -92,6 +92,11 @@ def ensure_auto(s: dict) -> dict:
     return db.row(conn.execute(q, (s["id"],)).fetchone())
 
 
+def stale(survey_id: str) -> None:
+    """The final privacy check may have blurred more: a report opened before it ended is written again."""
+    db.get().execute("UPDATE reports SET signature=NULL WHERE survey_id=? AND auto=1", (survey_id,))
+
+
 def current_file(r: dict) -> Path:
     """The report's file; an automatic one is made again if anything in its survey has changed since."""
     p = Path(r["path"]) if r["path"] else None

@@ -83,6 +83,7 @@ def after_video(survey_id: str) -> None:
         s = db.row(db.get().execute("SELECT * FROM surveys WHERE id=? AND is_example=0", (survey_id,)).fetchone())
         if s:
             reports.ensure_auto(s)
+            reports.stale(survey_id)
     except Exception:  # the survey itself is finished and stays so
         log.error("after processing %s: %s", survey_id, traceback.format_exc())
     retention.after_processing(survey_id)

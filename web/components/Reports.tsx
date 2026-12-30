@@ -28,6 +28,10 @@ export function Reports() {
     api<Survey[]>("/surveys").then((l) => { const r = l.filter((s) => s.status === "ready"); setSurveys(r); setSid((v) => v || r[0]?.id || ""); }).catch(() => {});
   }, [notify]);
   useEffect(load, [load]);
+  useEffect(() => { // a video that finishes meanwhile adds its report
+    const t = setInterval(() => { if (!document.hidden) api<Report[]>("/reports").then(setList, () => {}); }, 4000);
+    return () => clearInterval(t);
+  }, []);
   const generate = async () => {
     setBusy(true); setErr(null);
     try { const r = await makeReport(kind, sid, dismissed); router.push(`/app/reports/${r.id}`); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }

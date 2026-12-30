@@ -170,8 +170,11 @@ def test_every_survey_gets_one_report_that_follows_its_review(tmp_path, monkeypa
         for _ in range(2):
             assert c.get(f"/api/reports/{r['id']}/download").content[:5] == b"%PDF-"
         assert len(made) == 1  # unchanged: the same file
+        worker.after_video(sid)  # the final privacy check ended: a file opened before that is written again
+        c.get(f"/api/reports/{r['id']}/download")
+        assert len(made) == 2
         c.patch(f"/api/potholes/{ids[0]}", json={"review_state": "dismissed"})
         c.get(f"/api/reports/{r['id']}/download")
-        assert len(made) == 2 and len(c.get("/api/reports").json()) == 1
+        assert len(made) == 3 and len(c.get("/api/reports").json()) == 1
         c.delete(f"/api/surveys/{sid}")
         assert c.get("/api/reports").json() == []
