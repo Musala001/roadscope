@@ -120,17 +120,17 @@ export function CameraView({ pothole, onSelect, layers }: {
                         : <rect key={c} x={ox} y={oy} width={ow} height={oh} fill="transparent" stroke={c as string} strokeOpacity={c === "#000" ? 0.5 : 0.85} strokeWidth={(n as number) * u} strokeDasharray={`${6 * u} ${5 * u}`} />))}
                       {layers.labels && (
                         <g transform={`translate(${Math.max(0, tx)}, ${oy - 27 * u < 0 ? oy + oh + 5 * u : oy - 27 * u}) scale(${u})`}>
-                          <rect width={nw} height={22} fill="#000" /><text x={6.5} y={15.8} fontSize={13} fontWeight={700} fill="#fff">{no}</text>
+                          <rect width={nw} height={22} rx={4} fill="#15191c" /><text x={6.5} y={15.8} fontSize={13} fontWeight={700} fill="#fff">{no}</text>
                         </g>
                       )}
                     </g>
                   );
                 })}
-                {layers.outlines && pothole.outline && <><polygon points={poly(pothole.outline)} fill="rgba(255,255,255,.16)" stroke="#000" strokeOpacity={0.55} strokeWidth={5.5 * u} /><polygon points={poly(pothole.outline)} fill="none" stroke="#fff" strokeWidth={2.4 * u} /></>}
-                {layers.outlines && <><path d={corners} fill="none" stroke="#000" strokeOpacity={0.55} strokeWidth={6 * u} /><path d={corners} fill="none" stroke="#fff" strokeWidth={3 * u} /></>}
+                {layers.outlines && pothole.outline && <><polygon points={poly(pothole.outline)} fill="rgba(255,210,31,.2)" stroke="#000" strokeOpacity={0.55} strokeWidth={5.5 * u} /><polygon points={poly(pothole.outline)} fill="none" stroke="#ffd21f" strokeWidth={2.4 * u} /></>}
+                {layers.outlines && <><path d={corners} fill="none" stroke="#000" strokeOpacity={0.55} strokeWidth={6 * u} /><path d={corners} fill="none" stroke="#ffd21f" strokeWidth={3 * u} /></>}
                 {layers.labels && (
                   <g transform={`translate(${tagX}, ${tagY}) scale(${u})`}>
-                    <rect width={wide(pothole.code) + 4} height={28} fill="#fff" /><text x={10} y={19.5} fontSize={14.5} fontWeight={800} fill="#000">{pothole.code}</text>
+                    <rect width={wide(pothole.code) + 4} height={28} rx={5} fill="#ffd21f" /><text x={10} y={19.5} fontSize={14.5} fontWeight={800} fill="#000">{pothole.code}</text>
                   </g>
                 )}
               </svg>

@@ -244,3 +244,9 @@ The full run (training capped at 8 hours) was started on 29 Dec 2026.
 - **"Not a pothole"** (was "Dismiss") also removes the marking from other potholes' pictures and from the 3D scan. The map, list, totals and report already followed. The Dismissed filter can restore it.
 - **Sound:** on the website the video plays with its own sound while its analysis is on screen, with a button to turn it off. The local app shows pictures from the engine, not the playing video, so it has none.
 - Deploy with `npm run ship` in `web/`: it also copies the current LiDAR code into the upload.
+
+## 18. The app gets its own look (30 Dec 2026)
+
+- The owner gave a free hand for the app; the landing page and the pages to read stay black. The app is light, to read in daylight, with road-sign yellow for the main action and the selected pothole, colour plus a word for severity, and a dark stage for pictures and scans. It lives in `web/app/app/app.css`, over the shared layout in `globals.css`.
+- Surveys are cards with a picture of their first pothole.
+- **Inspections opens by itself only on a survey that is being processed.** Otherwise it is empty, and a survey opens when it is chosen.

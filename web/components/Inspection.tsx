@@ -66,13 +66,12 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
     return () => document.removeEventListener("mousedown", h);
   }, []);
 
-  // survey list (for the switcher, and to pick a survey when none is in the URL)
+  // survey list (for the switcher, and to follow a survey being inspected when none is in the URL)
   useEffect(() => {
     api<Survey[]>("/surveys").then((l) => {
       setList(l);
       if (!surveyId) {
-        const mine = l.filter((s) => !s.is_example && s.status !== "draft");
-        const pick = mine.sort((a, b) => b.updated_at - a.updated_at)[0] || l.find((s) => s.is_example);
+        const pick = l.find((s) => s.status === "processing") || l.find((s) => s.status === "queued"); // only work in progress opens by itself
         if (pick) router.replace(`/app/inspections/${pick.id}`);
       }
     }).catch((e) => setLoadErr(e.message));
@@ -180,14 +179,14 @@ export function Inspection({ surveyId }: { surveyId?: string }) {
   if (loadErr) {
     return <main className="page"><div className="banner error" style={{ marginTop: 32 }}><div><b>Could not open this survey.</b> {loadErr} <Link href="/app/surveys" style={{ textDecoration: "underline" }}>Go to Surveys</Link></div></div></main>;
   }
-  if (!surveyId && list && list.length === 0) {
+  if (!surveyId && list && !list.some((s) => s.status === "processing" || s.status === "queued")) {
     return (
       <main className="page">
         <div className="page-head"><h1 className="h1">Inspections</h1></div>
         <div className="empty"><Road />
           <div className="state"><div className="state-box">
-            <h3>No surveys yet</h3><p>Give RoadScope a road video and review every pothole here.</p>
-            <div className="state-actions"><Link className="btn primary" href="/app/surveys?new=1">New survey</Link></div>
+            <h3>Nothing being inspected</h3><p>{list.length ? "Start a new survey, or open one you already have." : "Add a road video to start."}</p>
+            <div className="state-actions"><Link className="btn primary" href="/app/surveys?new=1">New survey</Link>{list.length > 0 && <Link className="btn" href="/app/surveys">Open a survey</Link>}</div>
           </div></div>
         </div>
       </main>

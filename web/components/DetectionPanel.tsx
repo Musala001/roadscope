@@ -46,16 +46,16 @@ export function DepthProfile({ p, onUploadLidar, readOnly }: { p: Pothole; onUpl
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={`Depth profile, deepest ${deepest.depth_mm.toFixed(0)} mm`}>
         {ticks.map((t) => (
           <g key={t}>
-            <text x={L - 14} y={y(t) + 3} textAnchor="end" fontSize="11" fill="#8c8c8c">{t === 0 ? "0" : `−${t}`}</text>
+            <text x={L - 14} y={y(t) + 3} textAnchor="end" fontSize="11" fill="var(--text-3)">{t === 0 ? "0" : `−${t}`}</text>
           </g>
         ))}
-        <polygon points={area} fill="#2b2b2b" />
-        <polyline points={line} fill="none" stroke="#fff" strokeWidth="1.8" />
-        <line x1={x(deepest.d_m)} x2={x(deepest.d_m)} y1={y(0)} y2={y(deepest.depth_mm)} stroke="#fff" strokeDasharray="3 3" />
-        <circle cx={x(deepest.d_m)} cy={y(deepest.depth_mm)} r="3.2" fill="#fff" />
-        <text x={L - 30} y={H - 4} fontSize="11" fill="#8c8c8c">mm</text>
+        <polygon points={area} fill="#ffd21f" fillOpacity={0.45} />
+        <polyline points={line} fill="none" stroke="var(--text)" strokeWidth="1.8" />
+        <line x1={x(deepest.d_m)} x2={x(deepest.d_m)} y1={y(0)} y2={y(deepest.depth_mm)} stroke="var(--text)" strokeDasharray="3 3" />
+        <circle cx={x(deepest.d_m)} cy={y(deepest.depth_mm)} r="3.6" fill="var(--text)" />
+        <text x={L - 30} y={H - 4} fontSize="11" fill="var(--text-3)">mm</text>
         {[0, deepest.d_m, len].map((d, i) => (
-          <text key={i} x={x(d)} y={H - 4} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fontSize="11" fill="#8c8c8c">{d.toFixed(2)} m</text>
+          <text key={i} x={x(d)} y={H - 4} textAnchor={i === 0 ? "start" : i === 2 ? "end" : "middle"} fontSize="11" fill="var(--text-3)">{d.toFixed(2)} m</text>
         ))}
       </svg>
     </div>

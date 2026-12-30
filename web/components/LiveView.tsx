@@ -61,14 +61,14 @@ export function LiveView({ id }: { id: string }) {
       for (const [box, score] of boxes) {
         const [x, y, bw, bh] = box.map((n) => n * s);
         const L = Math.min(bw, bh, 26 * u) * 0.45;
-        g.fillStyle = "rgba(255,255,255,.12)"; g.fillRect(x, y, bw, bh);
+        g.fillStyle = "rgba(255,210,31,.16)"; g.fillRect(x, y, bw, bh);
         g.beginPath();
         for (const [px, py, a, b] of [[x, y, 1, 1], [x + bw, y, -1, 1], [x, y + bh, 1, -1], [x + bw, y + bh, -1, -1]] as const) { g.moveTo(px + a * L, py); g.lineTo(px, py); g.lineTo(px, py + b * L); }
         g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 5.5 * u; g.stroke();
-        g.strokeStyle = "#fff"; g.lineWidth = 2.8 * u; g.stroke();
+        g.strokeStyle = "#ffd21f"; g.lineWidth = 2.8 * u; g.stroke();
         const label = `${Math.round(score * 100)}%`, lw = g.measureText(label).width + 12 * u, lh = 19 * u, ly = y - lh - 4 * u < 0 ? y + bh + 4 * u : y - lh - 4 * u;
         const lx = Math.max(0, Math.min(x, w - lw));
-        g.fillStyle = "#fff"; g.fillRect(lx, ly, lw, lh); g.fillStyle = "#000"; g.fillText(label, lx + 6 * u, ly + lh / 2);
+        g.fillStyle = "#ffd21f"; g.fillRect(lx, ly, lw, lh); g.fillStyle = "#000"; g.fillText(label, lx + 6 * u, ly + lh / 2);
       }
     };
     draw();

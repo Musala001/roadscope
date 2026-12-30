@@ -9,7 +9,7 @@ import { api, lidarWindow } from "@/lib/api";
 
 const TALLER = (near: boolean) => (near ? 2.5 : 6); // heights are exaggerated so centimetre depressions are visible
 const LO = -80, HI = 20; // legend range in mm (as designed); colours clamp outside it
-const RAMP = ["#ffffff", "#ffffff", "#e6e6e6", "#c2c2c2", "#959595", "#626262", "#4a4a4a"]; // deep is bright: the holes are what matters
+const RAMP = ["#fff0a0", "#ffd21f", "#ffab1a", "#e0742e", "#8d6f6a", "#5b6b78", "#465560"]; // deep is bright: the holes are what matters
 
 function rampColor(mm: number, out: THREE.Color) {
   const t = Math.min(1, Math.max(0, (mm - LO) / (HI - LO)));
@@ -33,7 +33,7 @@ export default function LidarViewer({ survey, lidar, pothole, onChanged }: { sur
     const el = host.current!;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setClearColor(0x000000);
+    renderer.setClearColor(0x101417);
     el.appendChild(renderer.domElement);
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(38, 1, 0.05, 200);
@@ -99,7 +99,7 @@ export default function LidarViewer({ survey, lidar, pothole, onChanged }: { sur
       };
       for (const cand of h.candidates) {
         const sel = h.outline && cand.xy[0] === 0 && cand.xy[1] === 0;
-        const v = loop(cand.outline, sel || cand.linked_to === h.pothole ? 0xffffff : cand.linked_to ? 0xc8c8c8 : 0x8c8c8c);
+        const v = loop(cand.outline, sel || cand.linked_to === h.pothole ? 0xffd21f : cand.linked_to ? 0xc8c8c8 : 0x8c8c8c);
         const top = v.reduce((a, b) => (b.z < a.z ? b : a), v[0]);
         anchors.push({ key: cand.id, text: cand.linked_to || `Scan ${cand.depth_mm.toFixed(0)} mm`, kind: cand.linked_to === h.pothole ? "sel" : cand.linked_to ? "other" : "cand", p: top.clone().add(new THREE.Vector3(0, 0.1, 0)) });
       }
@@ -145,7 +145,7 @@ export default function LidarViewer({ survey, lidar, pothole, onChanged }: { sur
       <div ref={host} style={{ position: "absolute", inset: 0 }} aria-label="3D point cloud" />
       {labels.map((l) => (
         <div key={l.key} className="ov ov-chip" style={{ left: l.x, top: l.y, transform: "translate(-50%, -120%)", pointerEvents: "none",
-          ...(l.kind === "sel" ? { background: "#fff", color: "#000", fontWeight: 800 } : {}), padding: l.kind === "ab" ? "3px 6px" : undefined }}>{l.text}</div>
+          ...(l.kind === "sel" ? { background: "#ffd21f", color: "#15191c", fontWeight: 800 } : {}), padding: l.kind === "ab" ? "3px 6px" : undefined }}>{l.text}</div>
       ))}
       <div className="ov ov-legend">
         <span>LiDAR returns</span>

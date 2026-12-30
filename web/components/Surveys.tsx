@@ -3,7 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Survey } from "@/lib/api";
+import type { PotholePage, Survey } from "@/lib/api";
 import { api, IN_BROWSER, uploadFile } from "@/lib/api";
 import { bytes, fmtDate, fmtDuration } from "@/lib/format";
 import { useShell } from "./AppShell";
@@ -92,6 +92,13 @@ export async function deleteSurvey(s: Survey) {
   return true;
 }
 
+/** The survey's first pothole, as its picture. */
+function Thumb({ s }: { s: Survey }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => { if (s.status === "ready") api<PotholePage>(`/surveys/${s.id}/potholes?severity=all&page=1&per_page=1`).then((p) => setSrc(p.items[0]?.frame_url ?? null), () => {}); }, [s.id, s.status]);
+  return <span className="thumb" aria-hidden>{src && <img src={src} alt="" loading="lazy" />}</span>;
+}
+
 export function Surveys() {
   const params = useSearchParams();
   const router = useRouter();
@@ -131,16 +138,17 @@ export function Surveys() {
         </div></div></div>
       )}
       {list && list.length > 0 && (
-        <div className="table list" role="table">
+        <div className="table list cards" role="table">
           <div className="trow thead" role="row">{["Survey", "Name", "Road / area", "Date", "Status", "Potholes", "Location", ""].map((h, i) => <span key={i} className={`label${i === 2 || i === 6 ? " opt" : ""}`}>{h}</span>)}</div>
           <div className="tbody">
             {list.map((s) => (
               <div key={s.id} className="trow" role="row" tabIndex={0} onClick={() => router.push(`/app/inspections/${s.id}`)}
                 onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) router.push(`/app/inspections/${s.id}`); }}>
+                <Thumb s={s} />
                 <span data-label="Survey" className="muted">{s.is_example ? "Example" : s.code}</span>
                 <span data-label="Name" className="cut">{s.name}</span>
-                <span data-label="Road / area" className="muted cut">{[s.road, s.area].filter(Boolean).join(" · ") || "—"}</span>
-                <span data-label="Date" className="muted">{fmtDate(s.survey_date) || "—"}</span>
+                <span data-label="Road / area" className={`muted cut${s.road || s.area ? "" : " blank"}`}>{[s.road, s.area].filter(Boolean).join(" · ") || "—"}</span>
+                <span data-label="Date" className={`muted${s.survey_date ? "" : " blank"}`}>{fmtDate(s.survey_date) || "—"}</span>
                 <span data-label="Status" className={`status ${s.status}`}><span className="dot" />{s.status === "processing" && s.job ? `${Math.round(s.job.progress * 100)}%` : STATUS[s.status]}</span>
                 <span data-label="Potholes">{s.status === "ready" && s.counts ? s.counts.potholes : <span className="tcell-none">—</span>}</span>
                 <span data-label="Location" className="muted">{s.location_source === "none" ? "No GPS" : s.coverage_m != null ? `${(s.coverage_m / 1000).toFixed(1)} km` : "Track"}{s.duration_s ? ` · ${fmtDuration(s.duration_s)}` : ""}</span>
