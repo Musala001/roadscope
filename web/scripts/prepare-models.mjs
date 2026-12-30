@@ -2,9 +2,10 @@
 //   node scripts/prepare-models.mjs           put every file in place and check it
 //   node scripts/prepare-models.mjs --split   on the owner's computer: cut the models into parts small enough to upload
 import { createHash } from "node:crypto";
-import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { cpSync, createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -45,8 +46,16 @@ async function lidar() {
     writeFileSync(to, Buffer.from(await r.arrayBuffer()));
     if (!(await good(to))) throw new Error(`${name} does not match its published checksum`);
   }));
-  const names = ["pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", ...files.map((f) => f.url.split("/").pop())];
-  writeFileSync(join(out, "files.json"), JSON.stringify(Object.fromEntries(names.map((n) => [n, statSync(join(out, n)).size]))));
+  // Cut into 1 MB pieces, named by their content: on a poor connection a drop then costs one piece, not a whole file.
+  const bits = join(out, "p"), list = {}, n = 1 << 20;
+  rmSync(bits, { recursive: true, force: true }); mkdirSync(bits);
+  for (const name of ["pyodide.asm.js", "pyodide.asm.wasm", "python_stdlib.zip", "pyodide-lock.json", "lidar.json", "laz-perf.js", "laz-perf.wasm", ...files.map((f) => f.url.split("/").pop())]) {
+    const raw = readFileSync(join(out, name)), gz = /\.(js|json|wasm)$/.test(name), b = gz ? gzipSync(raw, { level: 9 }) : raw;
+    list[name] = { gz, size: b.length, parts: [] };
+    for (let i = 0; i < b.length; i += n) { const x = b.subarray(i, i + n), id = `${createHash("sha256").update(x).digest("hex").slice(0, 20)}.bin`; writeFileSync(join(bits, id), x); list[name].parts.push([id, x.length]); }
+    unlinkSync(join(out, name)); if (name.endsWith(".whl") || name.startsWith("openblas")) { mkdirSync(keep, { recursive: true }); if (!existsSync(join(keep, name))) writeFileSync(join(keep, name), raw); }
+  }
+  writeFileSync(join(out, "files.json"), JSON.stringify(list));
   console.log("point cloud engine ready:", files.length, "packages");
 }
 const sha = async (f) => { const h = createHash("sha256"); await pipeline(createReadStream(f), h); return h.digest("hex"); };
